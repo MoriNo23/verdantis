@@ -1,0 +1,6 @@
+#!/usr/bin/env bash
+# Puerta de integración: no se pushea con la suite roja.
+# Se activa con `git config core.hooksPath .githooks` (lo hace ./install.sh).
+# Solo pytest: el hook tiene que andar sin sesión gráfica ni daemon.
+set -euo pipefail
+exec "$(git rev-parse --show-toplevel)/scripts/check.sh" --fast

@@ -97,6 +97,13 @@ GSK + gtk4-layer-shell, sin depender de Plasma. Reemplaza a mako/deadd.
 
 ## Build & test
 
+- Un comando: `bash scripts/check.sh` (pytest + contrato D-Bus + render
+  offscreen; omite los dos últimos si el servicio está caído). `--fast` corre
+  solo la suite y es lo que ejecuta `.githooks/pre-push` (`git config
+  core.hooksPath .githooks`, lo setea `install.sh`).
+- **Definition of Done** de un ciclo: (1) suite verde, (2) `VERSION` bumpeada,
+  (3) tag `vX.Y.Z` en ese commit, (4) push, (5) servicio reiniciado y
+  `GetServerInformation` confirma la versión.
 - Tests: `.venv/bin/python -m pytest tests/ -q` (suite mínima viva: contrato
   D-Bus de cierre + caps + auditoría + historial/replay + metatests de
   sensibilidad, <5s).
@@ -123,7 +130,8 @@ GSK + gtk4-layer-shell, sin depender de Plasma. Reemplaza a mako/deadd.
   commit `feat:` de cada ciclo; PATCH en `fix:`; MAJOR solo en breaking. `test:`/`chore:`
   NO bumpan. Un commit que bumea actualiza `VERSION` en el mismo commit y lo reporta al
   usuario; verificar el bump con `busctl --user call ... GetServerInformation` tras
-  reiniciar el servicio. Sin tags de git: el número vive solo en el código.
+  reiniciar el servicio. El commit que bumpea lleva tag anotado `vX.Y.Z` (checkpoint
+  recuperable); no se taggean los `test:`/`chore:`.
 - `README.md` está en inglés (excepción deliberada: es la cara pública del repo en
   GitHub); specs, PRD, PRODUCT y AGENTS siguen en español.
 - TDD: test que falla primero (documenta el bug), luego fix mínimo, luego suite verde.

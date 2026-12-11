@@ -11,6 +11,11 @@ python3 -m venv "$SCRIPT_DIR/.venv"
 source "$SCRIPT_DIR/.venv/bin/activate"
 python -m pip install -r "$SCRIPT_DIR/requirements.txt"
 
+echo "==> Hook pre-push (suite antes de pushear)..."
+if [ -d "$SCRIPT_DIR/.git" ]; then
+  git -C "$SCRIPT_DIR" config core.hooksPath .githooks
+fi
+
 echo "==> Icono del tema (hicolor)..."
 for size in 16 32 64 128 256; do
   sudo install -Dm644 "$SCRIPT_DIR/assets/verdantis-icon.png" \
