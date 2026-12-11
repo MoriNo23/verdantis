@@ -122,7 +122,9 @@ descartarse. "Abrir" SHALL disparar `ActionInvoked`/la URL archivada, nunca un
 click implícito al seleccionar la fila. "Descartar" SHALL quitarla de "Sin leer"
 y emitir `NotificationClosed` con razón 2 (usuario); el registro permanece en el
 historial. El encabezado SHALL permitir marcar todas como leídas y limpiar el
-historial. En filas archivadas (ya vistas), "Abrir" SHALL limitarse a la URL.
+historial; la limpieza desde el encabezado SHALL pedir confirmación antes de
+borrar (desde el menú de la bandeja se ejecuta directo, porque ya es una acción
+deliberada). En filas archivadas (ya vistas), "Abrir" SHALL limitarse a la URL.
 
 #### Scenario: Abrir una no leída con acciones
 - **WHEN** el usuario toca "Abrir" en una no leída que trae `actions`
@@ -136,6 +138,10 @@ historial. En filas archivadas (ya vistas), "Abrir" SHALL limitarse a la URL.
 #### Scenario: Click en una fila archivada
 - **WHEN** el usuario activa una fila ya vista con URL
 - **THEN** no se reproduce el toast; "Abrir" abre la URL archivada
+
+#### Scenario: Limpiar desde el encabezado
+- **WHEN** el usuario toca el tacho del encabezado
+- **THEN** el historial se conserva hasta que confirme "Limpiar" en el diálogo
 
 ### Requirement: Foco y encabezado van por la identidad de marca
 

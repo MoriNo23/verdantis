@@ -816,6 +816,23 @@ class CenterWindow:
         self.refresh()
 
     def _on_clear(self, _btn):
+        """Pide confirmación: el tacho está al lado de «marcar todas»."""
+        dialogo = self._Gtk.AlertDialog(
+            message="¿Limpiar el historial?",
+            detail="Se borran las notificaciones archivadas y sus iconos. "
+                   "Las no leídas se conservan.",
+            buttons=["Cancelar", "Limpiar"],
+            cancel_button=0,
+            default_button=0,
+        )
+        dialogo.choose(self._win, None, self._confirmar_limpieza, None)
+
+    def _confirmar_limpieza(self, dialogo, resultado, _datos=None):
+        try:
+            if dialogo.choose_finish(resultado) != 1:
+                return
+        except Exception:
+            return
         try:
             import history_store
             history_store.clear()

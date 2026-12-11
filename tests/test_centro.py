@@ -117,3 +117,39 @@ def test_foco_usa_el_acento_no_el_azul_adwaita():
     css = nc._css()
     assert "button:focus" in css
     assert DEFAULT_ACCENT.lower() in css.lower()
+
+
+def test_limpiar_historial_desde_el_centro_pide_confirmacion(monkeypatch):
+    """El tacho está al lado de «marcar todas»: no borra sin confirmar."""
+    import history_store
+    borrados = []
+    monkeypatch.setattr(history_store, "clear", lambda: borrados.append(1))
+    monkeypatch.setattr(nc, "_records_recientes", lambda limit: [_rec()])
+    win = nc.CenterWindow()
+    creados = []
+
+    class _DialogoFalso:
+        def __init__(self, **kw):
+            self.kw = kw
+            creados.append(self)
+
+        def choose(self, *_args):
+            pass
+
+    monkeypatch.setattr(win._Gtk, "AlertDialog", _DialogoFalso)
+    win._on_clear(None)
+    assert borrados == []
+    assert creados[0].kw["buttons"] == ["Cancelar", "Limpiar"]
+    assert creados[0].kw["default_button"] == 0
+
+    class _Elegido:
+        def __init__(self, valor):
+            self.valor = valor
+
+        def choose_finish(self, _resultado):
+            return self.valor
+
+    win._confirmar_limpieza(_Elegido(0), None)
+    assert borrados == []
+    win._confirmar_limpieza(_Elegido(1), None)
+    assert borrados == [1]
