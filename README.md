@@ -157,18 +157,24 @@ no action to run.
 ## Tray icon & notification center
 
 The daemon exports its own `org.kde.StatusNotifierItem`, so it sits in the KDE
-systray next to the others. Left click opens the notification center (the
-archived history as cards, newest first); right click lists "Abrir historial"
-and "Limpiar historial". The cards are read-only: replay stays in the CLI
-(`verdantis replay`), the center only shows what was archived and lets you
-clear it.
+systray next to the others. Left click opens the notification center: queued
+notifications move to "Unread" and the toast pump pauses (visible toasts close
+and stay in history). The window has "Unread"/"All" filters, three densities
+(Compact / Comfortable / Detailed), app avatars, and per-item Open / Copy /
+Dismiss actions; the header can mark everything read or clear history. The
+tray title and menu show the unread count. Right click still lists "Abrir
+historial" and "Limpiar historial".
+
+Selecting a row never replays the toast: replay stays in the CLI (`verdantis
+replay`). Per-item "Open" emits `ActionInvoked` (or opens the archived URL when
+there is no sender).
 
 No Qt and no Plasma applet reuse: the Plasma notification applet only reads the
 model of *its* daemon — invalid while Verdantis owns
 `org.freedesktop.Notifications` — and is GPL, while this repo is MIT. The systray
 item is plain D-Bus on the same `Gio` connection, and the center is a GTK4
-window built from `history_store`. Without a StatusNotifierWatcher the item is
-still exported and the daemon works as before.
+window built from `history_store` plus the live unread queue. Without a
+StatusNotifierWatcher the item is still exported and the daemon works as before.
 
 ## One-shot (no daemon)
 
@@ -211,7 +217,7 @@ src/
   x11_window.py           X11 fallback (positionable window), reuses the card
   replay.py               history CLI + the shared render branch
   systray.py              StatusNotifierItem + DBusMenu (KDE systray)
-  notification_center.py  notification center (read-only cards, clear)
+  notification_center.py  notification center (unread + history, densities, actions)
   history_store.py        JSONL store + image byte copies (best-effort)
   app_info.py             single source of identity (name, id, vendor, accent)
 assets/                vector-born PNG brand: 16–512 px icon, squircle app icon, 1600x520 wordmark

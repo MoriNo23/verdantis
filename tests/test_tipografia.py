@@ -33,3 +33,28 @@ def test_body_largo_no_explota_el_card():
     alto = wp.ToastWindow.calc_card_height(
         "Brave", largo, "", text_width=212, actions_count=0, has_copy=True)
     assert alto <= 220, "card de %s px: ¿se perdió el cap de 3 líneas?" % alto
+
+
+def test_titulo_corto_conserva_la_escala_base():
+    assert wp._font_sizes("Corto", 212, 1.0) == (13, 10, 10)
+
+
+def test_titulo_largo_encoge_titulo_y_body_proporcionalmente():
+    largo = ("Un título de notificación extremadamente largo "
+             "que no entra en la columna de texto")
+    t_base, b_base, a_base = wp._font_sizes("Corto", 212, 1.0)
+    t_largo, b_largo, a_largo = wp._font_sizes(largo, 212, 1.0)
+    assert t_largo < t_base, "el título largo tiene que bajar de tamaño"
+    assert b_largo < b_base, "el body acompaña la reducción del título"
+    assert a_largo <= a_base
+    assert t_largo >= b_largo >= a_largo >= 8
+
+
+def test_card_usa_los_tamanos_encogidos_en_el_frame():
+    largo = ("Un título de notificación extremadamente largo "
+             "que no entra en la columna de texto")
+    w = wp.ToastCard("Brave", None, largo, "Cuerpo de prueba",
+                     None, None, wp.DEFAULT_ACCENT, persistent=True)
+    fr = w._frame(360, 240)
+    esperado = wp._font_sizes(largo, 212, w._font_scale)
+    assert (fr.title_fs, fr.body_fs, fr.app_fs) == esperado

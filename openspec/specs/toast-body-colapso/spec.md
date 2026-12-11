@@ -5,23 +5,24 @@ Define el colapso del body del toast: cuántas líneas completas se muestran, d�
 
 ## Requirements
 
-### Requirement: Toda card muestra texto legible
+### Requirement: El título del navegador va en su propia fila
 
-Ninguna card SHALL quedar con sólo la línea de app. Cuando un navegador no
-tiene body visible (vacío, espacios o una URL que se sanitiza), el título SHALL
-volver a su fila y la línea de app SHALL ser sólo el nombre de la app, en el
-daemon y en el replay (`browser_labels`). Si no hay título ni body, la card
-SHALL mostrar el texto neutral "Notificación".
-
-#### Scenario: Navegador sin body
-
-- **WHEN** un `Notify` de Brave trae summary "Mi pestaña" y body vacío
-- **THEN** la card muestra "Brave" en la línea de app y "Mi pestaña" como título
+La línea de app SHALL ser sólo el nombre de la app. El summary SHALL ir siempre
+como título en su propia fila, también para navegadores y también cuando el
+body está vacío o es sólo una URL que se sanitiza. El título NO SHALL plegarse
+en la línea de app, ni en el daemon ni en el replay: título y body van juntos
+para que la notificación se entienda de un vistazo. Si no hay título ni body, la
+card SHALL mostrar el texto neutral "Notificación".
 
 #### Scenario: Navegador con body
 
-- **WHEN** el mismo `Notify` trae body "Mensaje nuevo"
-- **THEN** la línea de app es "Brave - Mi pestaña" y el título se pliega ahí
+- **WHEN** un `Notify` de Brave trae summary "Mi pestaña" y body "Mensaje nuevo"
+- **THEN** la línea de app es "Brave", el título es "Mi pestaña" y el body va debajo
+
+#### Scenario: Navegador sin body
+
+- **WHEN** el mismo `Notify` trae body vacío
+- **THEN** la línea de app es "Brave" y "Mi pestaña" sigue en su fila de título
 
 ### Requirement: El ellipsis cae tras el número exacto de líneas del cap
 

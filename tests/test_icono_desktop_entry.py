@@ -53,6 +53,22 @@ def test_desktop_entry_inexistente_cae_al_fallback():
     assert path and path.endswith("prueba.desktop")
 
 
+def test_miss_no_reconstruye_el_cache_en_cada_lookup(monkeypatch):
+    """Sin esto, cada toast de una app sin .desktop exacto re-escaneaba todos
+    los .desktop (~2 s) y congelaba la animación del toast en pantalla."""
+    llamadas = []
+    original = th._rebuild_desktop_cache
+
+    def espia():
+        llamadas.append(1)
+        original()
+
+    monkeypatch.setattr(th, "_rebuild_desktop_cache", espia)
+    assert th._exact_desktop_file("no-existe-xyz") is None
+    assert th._exact_desktop_file("otra-que-tampoco-existe") is None
+    assert len(llamadas) == 1, "el segundo miss volvió a escanear el caché"
+
+
 def test_daemon_pasa_desktop_entry_al_popup():
     import daemon
     from test_contrato_dbus import _manager_headless

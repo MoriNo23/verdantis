@@ -7,16 +7,18 @@ import re
 import subprocess
 import configparser
 import ctypes
+import time
 
 import gi
 gi.require_version("Gtk", "4.0")
 gi.require_version("Gdk", "4.0")
-from gi.repository import Gtk, Gdk, GdkPixbuf
+from gi.repository import Gtk, Gdk, GLib, GdkPixbuf
 
 # `_resample` vivía en el mismo módulo antes del split; sin este import el
 # `except` de _get_app_icon_from_desktop escondía un NameError y el icono de
 # archivo nunca se escalaba.
-from toast_core import _resample
+from toast_core import _make_placeholder_icon, _resample
+from app_info import APP_ID, APP_NAME
 
 # ── Bundled font: Manrope (OFL) ──────────────────────────────────────────
 _FONT_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "fonts")
@@ -51,11 +53,16 @@ _DESKTOP_DIRS = [
 ]
 
 _desktop_cache = None
+_desktop_cache_ts = 0.0
+# Un miss (app sin .desktop exacto) reconstruye como máximo cada minuto: sin
+# esto cada lookup re-escaneaba ~340 archivos y congelaba el hilo principal
+# ~2 s, trabando la animación del toast que ya estaba en pantalla.
+_DESKTOP_TTL_S = 60.0
 
 
 def _rebuild_desktop_cache():
-    global _desktop_cache
-    _desktop_cache = {}
+    global _desktop_cache, _desktop_cache_ts
+    cache = {}
     for d in _DESKTOP_DIRS:
         if not os.path.isdir(d):
             continue
@@ -65,27 +72,33 @@ def _rebuild_desktop_cache():
                     continue
                 path = os.path.join(d, f)
                 try:
-                    cp = configparser.ConfigParser()
-                    cp.read(path)
+                    # GLib.KeyFile es C: ~340 archivos en 20 ms. configparser
+                    # tardaba 1.4 s por pasada.
+                    kf = GLib.KeyFile()
+                    kf.load_from_file(path, GLib.KeyFileFlags.NONE)
                     entry = {
                         "path": path,
-                        "Name": cp.get("Desktop Entry", "Name", fallback=""),
-                        "Icon": cp.get("Desktop Entry", "Icon", fallback=""),
-                        "StartupWMClass": cp.get(
-                            "Desktop Entry", "StartupWMClass", fallback=""),
+                        "Name": kf.get_string(
+                            "Desktop Entry", "Name") or "",
+                        "Icon": kf.get_string(
+                            "Desktop Entry", "Icon") or "",
+                        "StartupWMClass": kf.get_string(
+                            "Desktop Entry", "StartupWMClass") or "",
                     }
                     stem = f[:-8].lower()
-                    _desktop_cache.setdefault(stem, []).append(entry)
+                    cache.setdefault(stem, []).append(entry)
                     wm = entry["StartupWMClass"].lower()
                     if wm:
-                        _desktop_cache.setdefault(wm, []).append(entry)
+                        cache.setdefault(wm, []).append(entry)
                     nm = entry["Name"].lower()
                     if nm:
-                        _desktop_cache.setdefault(nm, []).append(entry)
+                        cache.setdefault(nm, []).append(entry)
                 except Exception:
                     pass
         except Exception:
             pass
+    _desktop_cache = cache
+    _desktop_cache_ts = time.monotonic()
 
 
 def _get_app_icon_from_desktop(app_name, size=80, mode="cover",
@@ -130,11 +143,14 @@ def _exact_desktop_file(app_name, desktop_entry=None):
         entries = _desktop_cache.get(clave)
         if entries:
             return entries[0]["path"]
-    _rebuild_desktop_cache()
-    for clave in candidatos:
-        entries = _desktop_cache.get(clave)
-        if entries:
-            return entries[0]["path"]
+    # Reintento por si la app se instaló con el daemon andando, como mucho una
+    # vez por TTL (ver `_DESKTOP_TTL_S`).
+    if time.monotonic() - _desktop_cache_ts > _DESKTOP_TTL_S:
+        _rebuild_desktop_cache()
+        for clave in candidatos:
+            entries = _desktop_cache.get(clave)
+            if entries:
+                return entries[0]["path"]
     return None
 
 
@@ -195,6 +211,11 @@ def _icon_from_theme(icon_name, size=16):
                 attempt, None, size, 1, Gtk.TextDirection.LTR,
                 Gtk.IconLookupFlags.FORCE_REGULAR)
             if paintable:
+                # lookup_icon devuelve el fallback del tema (image-missing)
+                # cuando el nombre no existe: aceptarlo tapaba el fallback
+                # propio (isotipo/campana) con un círculo rojo "prohibido".
+                if paintable.get_icon_name() == "image-missing":
+                    continue
                 archivo = paintable.get_file()
                 ruta = archivo.get_path() if archivo else None
                 if ruta:
@@ -203,6 +224,93 @@ def _icon_from_theme(icon_name, size=16):
         except Exception:
             pass
     return None
+
+
+# Lucide (ISC, vendorizado en src/icons) para acciones y el atajo del toast:
+# iconos de trazo, no glifos dibujados a mano. `currentColor` se reemplaza por
+# el color pedido antes de rasterizar.
+_ICON_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "icons")
+_lucide_cache = {}
+
+
+def _lucide_icon(nombre, size=14, color="#cdd6f4"):
+    """Pixbuf del SVG de Lucide, cacheado por (nombre, tamaño, color)."""
+    clave = (nombre, size, color)
+    if clave in _lucide_cache:
+        return _lucide_cache[clave]
+    try:
+        with open(os.path.join(_ICON_DIR, nombre + ".svg"),
+                  encoding="utf-8") as f:
+            svg = f.read().replace("currentColor", color)
+        loader = GdkPixbuf.PixbufLoader.new_with_type("svg")
+        loader.write(svg.encode("utf-8"))
+        loader.close()
+        pb = loader.get_pixbuf()
+        if pb.get_width() != size:
+            pb = pb.scale_simple(size, size, GdkPixbuf.InterpType.HYPER)
+    except Exception:
+        return None
+    _lucide_cache[clave] = pb
+    return pb
+
+
+# Iconos libres del tema para una app que no manda icono ni imagen. El
+# oficial de Verdantis se usa solo para sus propias notificaciones: un aviso
+# ajeno con la marca del daemon confundiría el origen.
+_GENERIC_ICONS = ("preferences-desktop-notification", "dialog-information",
+                  "help-about")
+
+
+def _es_app_propia(app_name="", desktop_entry=None):
+    """¿La notificación la mandó Verdantis? (nombre o .desktop exacto)."""
+    claves = {
+        str(app_name or "").strip().casefold(),
+        str(desktop_entry or "").strip().casefold().removesuffix(".desktop"),
+    }
+    return bool(claves & {APP_NAME.casefold(), APP_ID.casefold(),
+                          "org.verdantis"})
+
+
+def _official_icon(size):
+    ruta = os.path.normpath(os.path.join(
+        os.path.dirname(os.path.abspath(__file__)), os.pardir,
+        "assets", "verdantis-icon.png"))
+    try:
+        return GdkPixbuf.Pixbuf.new_from_file_at_scale(ruta, size, size, True)
+    except Exception:
+        return None
+
+
+def _fallback_app_icon(app_name="", size=80, desktop_entry=None):
+    """Icono cuando no hay image-path/image-data ni icono de app.
+
+    Orden: isotipo oficial si es de Verdantis → icono libre del tema (el
+    `preferences-desktop-notification` de freedesktop) → inicial dibujada
+    (solo si no hay tema, p.ej. headless).
+    """
+    if _es_app_propia(app_name, desktop_entry):
+        pb = _official_icon(size)
+        if pb:
+            return pb
+    for nombre in _GENERIC_ICONS:
+        pb = _icon_from_theme(nombre, size)
+        if pb:
+            return pb
+    return _make_placeholder_icon(app_name, size)
+
+
+def _app_image_fallback(app_name="", size=80, desktop_entry=None):
+    """Placeholder del slot de 80 px: isotipo propio o inicial.
+
+    La campana genérica queda para la fila de app; la imagen izquierda y el
+    avatar del centro usan la inicial para no repetir la campana en toda la
+    card.
+    """
+    if _es_app_propia(app_name, desktop_entry):
+        pb = _official_icon(size)
+        if pb:
+            return pb
+    return _make_placeholder_icon(app_name, size)
 
 
 # Patrones para copiar códigos de verificación SIN falsos positivos.
@@ -285,17 +393,4 @@ def _extract_markup_url(text):
     return ""
 
 
-__all__ = ['browser_labels', '_BARE_HOST_RE', '_CODE_CONTEXT_RE', '_CODE_RE', '_CODE_WORDS', '_DESKTOP_DIRS', '_FONT_DIR', '_URL_RE', '_copy_to_clipboard', '_desktop_cache', '_exact_desktop_file', '_extract_markup_url', '_find_code', '_get_app_display_name', '_get_app_icon_from_desktop', '_icon_from_theme', '_rebuild_desktop_cache', '_register_bundled_font', '_strip_urls', '_tiene_comando']
-
-
-def browser_labels(app_name, summary, body):
-    """(línea de app, hide_title) para navegadores.
-
-    Con body se pliega el título en "App - pestaña" para no duplicarlo. Sin
-    body visible (vacío o solo URL sanitizada) el título vuelve a su fila:
-    si no, la card queda con una sola línea y un hueco grande.
-    """
-    visible = (_strip_urls(body) or "").strip()
-    if visible:
-        return "{} - {}".format(app_name, summary), True
-    return app_name, False
+__all__ = ['_BARE_HOST_RE', '_CODE_CONTEXT_RE', '_CODE_RE', '_CODE_WORDS', '_DESKTOP_DIRS', '_FONT_DIR', '_URL_RE', '_app_image_fallback', '_copy_to_clipboard', '_desktop_cache', '_exact_desktop_file', '_extract_markup_url', '_fallback_app_icon', '_find_code', '_get_app_display_name', '_get_app_icon_from_desktop', '_icon_from_theme', '_lucide_icon', '_rebuild_desktop_cache', '_register_bundled_font', '_strip_urls', '_tiene_comando']

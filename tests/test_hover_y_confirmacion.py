@@ -18,8 +18,11 @@ import toast_window as wp
 def _widget(cuerpo="Tu código de verificación es 482193",
             acciones=None, hover=False):
     w = wp.ToastCard.__new__(wp.ToastCard)
+    title_fs, body_fs, app_fs = wp._font_sizes(
+        "Título", wp._TEXT_COL_W - wp._CLOSE_RAIL_W, 1.0, False)
     w.__dict__.update(
         _cuerpo=cuerpo, _app_name="Brave", _hide_title=False,
+        _title_fs=title_fs, _body_fs=body_fs, _app_fs=app_fs,
         _expanded=False, _actions=acciones or [], _fraction=0.6,
         _hover=hover,
         _accent_rgb=wp._hex_rgb("#80cbc4"),

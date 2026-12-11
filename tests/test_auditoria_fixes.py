@@ -137,3 +137,45 @@ def test_margins_por_instancia_desde_self_margin():
         "--margin debe honrarse en Wayland (spec entrada-fallback)")
     d = ToastWindow(titulo="t", cuerpo="b")
     assert d._margins["top-right"] == (16, 16, 0, 0), "default intacto"
+
+
+def test_altura_calc_igual_a_layout_metrics_con_titulo_largo():
+    """El título largo encoge el body: la altura debe usar ese mismo tamaño."""
+    titulo = ("Un título de notificación extremadamente largo "
+              "que no entra en la columna de texto")
+    cuerpo = "texto de prueba " * 30
+    h_calc = ToastWindow.calc_card_height(
+        "app", cuerpo, "", text_width=wp._TEXT_COL_W,
+        hide_title=False, font_scale=1.0, titulo=titulo)
+    body_fs = wp._font_sizes(titulo, wp._TEXT_COL_W, 1.0)[1]
+    lay = _layout_metrics(
+        cuerpo, wp._TEXT_COL_W, body_fs, "app", False, False,
+        False, wp._IMAGE_LEFT_W, ToastCard._MAX_VISIBLE_LINES,
+        ToastCard._BTN_H)
+    assert h_calc == wp._PAD + lay.row_h + wp._PAD
+
+
+def test_stack_height_sin_card_usa_la_columna_real_del_render():
+    """El fallback pre-prepare reservaba el hueco con 332 px en vez de 212."""
+    popup = ToastWindow(titulo="Título", cuerpo="palabra " * 40)
+    assert popup._card is None
+    assert popup.stack_height() == ToastWindow.calc_card_height(
+        popup.app_name, popup.cuerpo, popup.image_path, titulo=popup.titulo)
+
+
+def test_stack_height_sin_card_reserva_la_banda_de_copiar():
+    """El fallback pre-prepare no veía `_copy_text` y dejaba el hueco corto."""
+    popup = ToastWindow(titulo="Código", cuerpo="Tu código es 482193")
+    assert popup._card is None
+    assert popup.stack_height() == ToastWindow.calc_card_height(
+        popup.app_name, popup.cuerpo, popup.image_path,
+        has_copy=True, titulo=popup.titulo)
+
+
+def test_stack_height_sin_card_reserva_la_banda_de_acciones():
+    popup = ToastWindow(titulo="Título", cuerpo="b",
+                        actions=["default", "Abrir"])
+    assert popup._card is None
+    assert popup.stack_height() == ToastWindow.calc_card_height(
+        popup.app_name, popup.cuerpo, popup.image_path,
+        actions_count=2, titulo=popup.titulo)

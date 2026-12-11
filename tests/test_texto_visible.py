@@ -1,27 +1,28 @@
-"""Ningún toast queda sin texto legible.
+"""El título del navegador ya no se pliega en la línea de app.
 
-Los navegadores esconden el título porque va en la línea de app ("Brave - Tab").
-Si además el body está vacío (o es solo una URL que se sanitiza), la card queda
-con una sola línea y un hueco grande. Sin body, el título vuelve a su fila.
+La app muestra sólo el nombre ("Brave") y el summary va en su fila de título,
+con el body debajo: título + body juntos es la lectura correcta. La card vacía
+sigue cayendo al texto neutro.
 """
 import replay
-import toast_helpers as th
 import toast_window as tw
 from test_contrato_dbus import _manager_headless
 
 
-def test_browser_con_body_pliega_el_titulo():
-    assert th.browser_labels("Brave", "Mi pestaña", "Mensaje nuevo") == (
-        "Brave - Mi pestaña", True)
+def test_daemon_navegador_no_pliega_titulo():
+    m = _manager_headless()
+    vistos = []
+    m._show_popup = lambda nid, kw: vistos.append(kw)
+    m.notify(app_name="Brave", summary="Mi pestaña", body="Mensaje nuevo",
+             hints={"transient": True, "desktop-entry": "brave-browser"},
+             expire_timeout=5000)
+    kw = vistos[0] if vistos else m._pending[0][1]
+    assert kw.get("hide_title", False) is False
+    assert kw.get("app_label") is None
+    assert kw["titulo"] == "Mi pestaña"
 
 
-def test_browser_sin_body_muestra_el_titulo():
-    assert th.browser_labels("Brave", "Mi pestaña", "   ") == ("Brave", False)
-    assert th.browser_labels("Brave", "Mi pestaña", "https://xat.com/sala") == (
-        "Brave", False)
-
-
-def test_daemon_no_pliega_titulo_sin_body(monkeypatch):
+def test_daemon_navegador_sin_body_tampoco_pliega():
     m = _manager_headless()
     vistos = []
     m._show_popup = lambda nid, kw: vistos.append(kw)
@@ -29,16 +30,18 @@ def test_daemon_no_pliega_titulo_sin_body(monkeypatch):
              hints={"transient": True, "desktop-entry": "brave-browser"},
              expire_timeout=5000)
     kw = vistos[0] if vistos else m._pending[0][1]
-    assert kw["hide_title"] is False
-    assert kw["app_label"] == "Brave"
+    assert kw.get("hide_title", False) is False
+    assert kw["app_name"] == "Brave"
+    assert kw["titulo"] == "Mi pestaña"
 
 
-def test_replay_no_pliega_titulo_sin_body():
+def test_replay_navegador_no_pliega_titulo():
     rec = {"app_name": "Brave", "summary": "Mi pestaña", "body": "",
            "hints": {"desktop-entry": "brave-browser"}, "duration": 6000}
     kw = replay.record_a_kwargs(rec)
-    assert kw["hide_title"] is False
-    assert kw["app_label"] == "Brave"
+    assert kw.get("hide_title", False) is False
+    assert kw.get("app_label") is None
+    assert kw["titulo"] == "Mi pestaña"
 
 
 def test_card_vacia_recibe_texto_neutro():

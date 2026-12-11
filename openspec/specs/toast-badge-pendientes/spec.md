@@ -43,3 +43,32 @@ emitir `ActionInvoked`.
 
 - **WHEN** la cola mezcla `low`, `normal` y `critical`
 - **THEN** el badge cuenta el total y el orden de entrada no cambia
+
+### Requirement: Atajo al centro desde la fila de app
+
+Cada toast visible con cola pendiente y sender identificable SHALL mostrar en
+su fila de app un atajo al centro con icono de bandeja y el número de la cola
+viva, sin texto ("N no leídas" se lee por el icono). El número SHALL seguir a
+`_pending` en cada cambio de la cola, no quedar congelado en el valor que tenía
+la card al nacer. Si la cola se vacía, el atajo SHALL desaparecer.
+
+El click SHALL aceptarse en toda la fila de app (no solo en el pill visual) y
+SHALL pausar el pump, abrir el centro y traspasar la cola pendiente a "Sin
+leer"; el toast clickeado SHALL cerrarse y los demás toasts visibles también,
+para no quedar como layer-shell encima de la ventana normal del centro.
+
+#### Scenario: Ráfaga de tres
+
+- **WHEN** llegan 3 notificaciones y se muestran 2 con 1 en cola
+- **THEN** ambas cards visibles muestran el atajo con "1"
+
+#### Scenario: Click en el atajo
+
+- **WHEN** el usuario clickea la fila de app de un toast con 1 pendiente
+- **THEN** el centro se abre en "Sin leer 1", no quedan toasts flotando encima
+  y las cards cerradas quedan en el historial
+
+#### Scenario: La cola se vacía
+
+- **WHEN** la última pendiente pasa a visible o se descarta
+- **THEN** el atajo desaparece de las cards que siguen en pantalla

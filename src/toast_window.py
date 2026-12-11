@@ -55,7 +55,8 @@ class ToastCard(Gtk.Widget):
                  accent, image_data_raw=None, on_click=None, on_resize=None,
                  on_close=None, app_label=None, hide_title=False,
                  persistent=False, actions=None, action_icons=False,
-                 buttons_actionable=True, urgency=1, desktop_entry=None):
+                 buttons_actionable=True, urgency=1, desktop_entry=None,
+                 pending_count=0, on_open_center=None):
         super().__init__()
         self._desktop_entry = desktop_entry
         self.set_name("verdantis-toast")
@@ -93,6 +94,12 @@ class ToastCard(Gtk.Widget):
         self._fraction = 1.0
         self._on_click = on_click
         self._on_close = on_close
+        # Atajo al centro cuando hay cola: "3 no leídas" en la fila de app.
+        self._pending_count = max(0, int(pending_count or 0))
+        self._on_open_center = on_open_center
+        self._panel_rect = None
+        self._hover_panel = False
+        self._pressed_panel = False
         self._persistent = persistent
         self._buttons_actionable = buttons_actionable
         self._hover = False
@@ -117,6 +124,11 @@ class ToastCard(Gtk.Widget):
         # Nunca una card en blanco: si no hay título ni body, texto neutral.
         if not self._titulo and not (self._cuerpo or "").strip():
             self._titulo = "Notificación"
+        # Un título largo encoge título/body/app en bloque (no cambia el alto
+        # de la fila de título: la card respira igual).
+        self._title_fs, self._body_fs, self._app_fs = _font_sizes(
+            self._titulo, _TEXT_COL_W - _CLOSE_RAIL_W, self._font_scale,
+            self._hide_title)
         # Solo con código de verificación: el botón es para pegar el código en
         # la app, no un "copiar todo" que aparecería en casi todos los toasts.
         self._copy_text = _find_code(self._cuerpo)
@@ -152,7 +164,8 @@ class ToastCard(Gtk.Widget):
                 if theme_icon:
                     self._app_icon_pb = _resample(theme_icon, 16, mode="contain")
         if not self._app_icon_pb:
-            self._app_icon_pb = _make_placeholder_icon(self._app_name, 16)
+            self._app_icon_pb = _fallback_app_icon(
+                self._app_name, 16, self._desktop_entry)
 
         if icon_path and os.path.exists(icon_path):
             try:
@@ -181,7 +194,8 @@ class ToastCard(Gtk.Widget):
                     self._image_left_pb = _make_circular(theme_icon, _IMAGE_LEFT_W)
         if not self._image_left_pb:
             self._image_left_pb = _make_circular(
-                _make_placeholder_icon(self._app_name, _IMAGE_LEFT_W), _IMAGE_LEFT_W)
+                _app_image_fallback(self._app_name, _IMAGE_LEFT_W,
+                                    self._desktop_entry), _IMAGE_LEFT_W)
         # El nombre de app toma su tono del icono para combinar en todos los
         # casos; _icon_tint garantiza contraste AA sobre la card.
         self._app_tint = _icon_tint(self._app_icon_pb or self._image_left_pb)
@@ -267,6 +281,8 @@ class ToastCard(Gtk.Widget):
         self._hover_action_idx = None
         self._pressed_close = False
         self._pressed_action_idx = None
+        self._hover_panel = False
+        self._pressed_panel = False
         self._cursor_hand = False
         self._last_pointer = None
         self._set_cursor(False)
@@ -319,6 +335,10 @@ class ToastCard(Gtk.Widget):
         if over_copy != getattr(self, "_hover_copy", False):
             self._hover_copy = over_copy
             self.queue_draw()
+        over_panel = self._in_panel_rect(x, y)
+        if over_panel != getattr(self, "_hover_panel", False):
+            self._hover_panel = over_panel
+            self.queue_draw()
         self._aplicar_cursor(x, y)
 
     def _set_cursor(self, hand):
@@ -342,8 +362,42 @@ class ToastCard(Gtk.Widget):
         x0, y0, x1, y1 = self._copy_rect
         return x0 <= x <= x1 and y0 <= y <= y1
 
+    def _in_panel_rect(self, x, y):
+        if not getattr(self, "_panel_rect", None):
+            return False
+        x0, y0, x1, y1 = self._panel_rect
+        return x0 <= x <= x1 and y0 <= y <= y1
+
+    def _panel_visible(self):
+        """Atajo al centro solo si hay cola, callback y app a la que anclarlo."""
+        return bool(getattr(self, "_pending_count", 0) > 0
+                    and getattr(self, "_on_open_center", None)
+                    and getattr(self, "_app_name", ""))
+
+    def _panel_label(self):
+        # El icono (inbox) reemplaza el texto "no leídas"; queda el conteo.
+        return str(getattr(self, "_pending_count", 0))
+
+    def _panel_metrics(self, fr):
+        """Rect y layout del atajo (fila de app, extremo derecho)."""
+        fs = max(9, round(10 * fr.fs))
+        fdesc = Pango.FontDescription("Manrope " + str(fs))
+        fdesc.set_weight(Pango.Weight.SEMIBOLD)
+        lay = _layout_for(self._panel_label(), fdesc)
+        ink, _ = lay.get_pixel_extents()
+        self._panel_icon_w = 13
+        w = 8 + self._panel_icon_w + 4 + ink.width + 8
+        # Toda la fila de app como blanco: el pill de 18 px era fácil de errar.
+        h = _APP_ROW_H
+        x1 = fr.text_col_x + fr.text_col_w
+        x0 = x1 - w
+        y0 = fr.pad
+        return x0, y0, w, h, lay
+
     def _cursor_por_posicion(self, x, y):
         if self._in_close_rect(x, y):
+            return True
+        if self._in_panel_rect(x, y):
             return True
         if self._in_copy_rect(x, y):
             return False   # acción local, siempre habilitada (no depende del sender)
@@ -369,6 +423,10 @@ class ToastCard(Gtk.Widget):
             self._pressed_copy = True
             self.queue_draw()
             return True
+        if self._in_panel_rect(x, y):
+            self._pressed_panel = True
+            self.queue_draw()
+            return True
         if self._expand_rect:
             x0, y0, x1, y1 = self._expand_rect
             if x0 <= x <= x1 and y0 <= y <= y1:
@@ -386,6 +444,18 @@ class ToastCard(Gtk.Widget):
         return True
 
     def _on_release_xy(self, x, y):
+        if getattr(self, "_pressed_panel", False):
+            dentro = self._in_panel_rect(x, y)
+            self._pressed_panel = False
+            self.queue_draw()
+            if dentro and self._on_open_center:
+                # Primero el centro (pausa el pump y traspasa la cola a "sin
+                # leer"); después se cierra este toast para que no tape el
+                # panel, que es una ventana normal debajo del layer-shell.
+                self._on_open_center()
+                if self._on_close:
+                    self._on_close("user")
+            return True
         if getattr(self, "_pressed_copy", False):
             dentro = self._in_copy_rect(x, y)
             self._pressed_copy = False
@@ -431,7 +501,7 @@ class ToastCard(Gtk.Widget):
             text_width=self._eff_text_width(), expanded=self._expanded,
             hide_title=self._hide_title, font_scale=self._font_scale,
             actions_count=len(self._actions),
-            has_copy=bool(self._copy_text),
+            has_copy=bool(self._copy_text), titulo=self._titulo,
         )
         if self._image_pb is not None:
             h += 8 + 140
@@ -452,9 +522,9 @@ class ToastCard(Gtk.Widget):
         return _Frame(W=W, H=H, wx=self._wipe_x(W), pad=pad, strip_w=strip_w,
                       text_col_x=text_col_x,
                       text_col_w=W - text_col_x - pad - strip_w, fs=fs,
-                      title_fs=max(9, round(_TITLE_FS * fs)),
-                      body_fs=max(9, round(_BODY_FS * fs)),
-                      app_fs=max(8, round(_APP_FS * fs)), r=_CARD_RADIUS)
+                      title_fs=self._title_fs,
+                      body_fs=self._body_fs,
+                      app_fs=self._app_fs, r=_CARD_RADIUS)
 
     # ──Dibujo GSK ────────────────────────────────────────────────────────
     def _snapshot_background(self, s, fr):
@@ -694,6 +764,7 @@ class ToastCard(Gtk.Widget):
 
     def _snapshot_text_passes(self, s, fr, lay):
         ty = fr.pad
+        panel_w = self._panel_metrics(fr)[2] if self._panel_visible() else 0
 
         def draw_pass(s, is_dark):
             tcol = self._right_title if is_dark else self._left_title
@@ -715,7 +786,8 @@ class ToastCard(Gtk.Widget):
                 tx = fr.text_col_x + 20
                 lay_app = _layout_for(
                     label, Pango.FontDescription("Manrope " + str(fr.app_fs)),
-                    width=fr.text_col_w - 20, ellipsize=True)
+                    width=max(20, fr.text_col_w - 20 - panel_w),
+                    ellipsize=True)
                 ink, _ = lay_app.get_pixel_extents()
                 centro = yy + _APP_ICON_BOX / 2
                 _append_text(s, lay_app, tx, centro - (ink.y + ink.height / 2), acol)
@@ -742,6 +814,40 @@ class ToastCard(Gtk.Widget):
             draw_pass(s, is_dark)
             s.pop()
             s.restore()
+        self._snapshot_panel(s, fr)
+
+    def _snapshot_panel(self, s, fr):
+        """Atajo al centro (inbox + conteo) en la fila de app; abre y cierra.
+
+        Se dibuja FUERA del wipe para que no lo tiña el acento, y sin tocar la
+        banda de acciones (los botones D-Bus conservan su cap de 3).
+        """
+        self._panel_rect = None
+        if not self._panel_visible():
+            return
+        x0, y0, w, h, lay = self._panel_metrics(fr)
+        # Toda la fila de app es el blanco: el pill visual es chico y con el
+        # mouse temblando se erraba por unos píxeles.
+        self._panel_rect = (fr.text_col_x, y0, x0 + w, y0 + h)
+        alpha = (_VIB_BTN_PRESSED if self._pressed_panel else
+                 _VIB_BTN_HOVER if self._hover_panel else _VIB_BTN_ALPHA)
+        _round_fill(s, x0, y0, w, h, h / 2, (1.0, 1.0, 1.0, alpha))
+        s.save()
+        s.push_rounded_clip(_rounded(x0, y0, w, h, h / 2))
+        s.append_color(_rgba(_VIB_INSET), _rect(x0, y0, w, 1))
+        if self._pressed_panel:
+            _append_sink(s, x0, y0, w)
+        s.pop()
+        s.restore()
+        color = _hex_rgb(_TXT_TITLE_L) + (0.92,)
+        icono = _lucide_icon("inbox", self._panel_icon_w, _TXT_TITLE_L)
+        if icono:
+            s.append_texture(_texture(icono),
+                             _rect(x0 + 8, y0 + (h - self._panel_icon_w) / 2,
+                                   self._panel_icon_w, self._panel_icon_w))
+        ink, _ = lay.get_pixel_extents()
+        _append_text(s, lay, x0 + 8 + self._panel_icon_w + 4,
+                     y0 + (h - ink.height) / 2, color)
 
     def _snapshot_banner(self, s, fr, lay):
         if not self._image_pb:
@@ -820,7 +926,7 @@ class ToastWindow:
                  on_close=None, image_data_raw=None, on_click=None, urgency=1,
                  app_label=None, hide_title=False, actions=None,
                  action_icons=False, buttons_actionable=True,
-                 desktop_entry=None):
+                 desktop_entry=None, pending_count=0, on_open_center=None):
         self.app_name = app_name
         self.app_icon = app_icon
         self.titulo = titulo
@@ -855,6 +961,8 @@ class ToastWindow:
         self.app_label = app_label
         self.hide_title = hide_title
         self.desktop_entry = desktop_entry
+        self.pending_count = max(0, int(pending_count or 0))
+        self.on_open_center = on_open_center
         if self.urgency == 0 and duration > 0:
             self.duration = int(duration * 0.7)
         elif self.urgency == 2 and duration > 0:
@@ -915,6 +1023,8 @@ class ToastWindow:
             actions=self.actions, action_icons=self.action_icons,
             buttons_actionable=self._buttons_actionable,
             urgency=self.urgency,
+            pending_count=self.pending_count,
+            on_open_center=self.on_open_center,
         )
         h = self._card.desired_height()
         self._card.set_size_request(_CARD_WIDTH, h)
@@ -933,10 +1043,15 @@ class ToastWindow:
     def stack_height(self):
         if self._card:
             return self._card.desired_height()
+        # Sin card todavía no hay `_copy_text`; el body ya dice si reserva la
+        # banda del botón Copiar. El alto debe incluirla o el hueco pre-map
+        # queda corto para las notificaciones con código.
+        has_copy = (bool(getattr(self._card, "_copy_text", None))
+                    if self._card else bool(_find_code(self.cuerpo)))
         return ToastWindow.calc_card_height(
             self.app_name, self.cuerpo, self.image_path,
-            text_width=_CARD_WIDTH - _PAD * 2,
-            has_copy=bool(getattr(self._card, "_copy_text", None)))
+            actions_count=len(self.actions or []), has_copy=has_copy,
+            titulo=self.titulo)
 
     def _resize_card(self, new_h):
         if not self.window or not self._card:
@@ -967,12 +1082,15 @@ class ToastWindow:
     def calc_card_height(app_name, cuerpo, image_path,
                          text_width=_TEXT_COL_W - _CLOSE_RAIL_W,
                          expanded=False, hide_title=False, font_scale=1.0,
-                         actions_count=0, has_copy=False):
+                         actions_count=0, has_copy=False, titulo=""):
         """Altura de la card — DELEGA en `_layout_metrics` (fuente única).
 
         `has_copy` reserva la misma banda que los botones D-Bus: sin ella el
-        botón Copiar se dibuja fuera del card y queda recortado."""
-        _body_fs = max(9, round(_BODY_FS * font_scale))
+        botón Copiar se dibuja fuera del card y queda recortado. `titulo`
+        entra en el cálculo porque un título largo encoge el body y cambia el
+        wrap: la altura tiene que usar el MISMO tamaño que `do_snapshot`."""
+        _title_fs, _body_fs, _app_fs = _font_sizes(
+            titulo, text_width, font_scale, hide_title)
         lay = _layout_metrics(
             cuerpo, text_width, _body_fs, app_name, hide_title, expanded,
             actions_count > 0 or has_copy, _IMAGE_LEFT_W,
@@ -988,6 +1106,13 @@ class ToastWindow:
         self._stack_margin = offset
         if self.window:
             self._apply_margins()
+
+    def set_pending_count(self, count):
+        """Actualiza el atajo «N no leídas» de las cards ya visibles."""
+        self.pending_count = max(0, int(count or 0))
+        if self._card is not None and self._card._pending_count != self.pending_count:
+            self._card._pending_count = self.pending_count
+            self._card.queue_draw()
 
     def _apply_margins(self):
         if not self.window:

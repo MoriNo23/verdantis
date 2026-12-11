@@ -18,12 +18,32 @@ escala soportada (0.85 a 1.15), sin aplanarse a un mismo valor.
 #### Scenario: Escala de referencia
 
 - **WHEN** se dibuja un toast con `font_scale=1.0`
-- **THEN** `_TITLE_FS` es 13, `_BODY_FS` es 10 y `_APP_FS` es 11
+- **THEN** `_TITLE_FS` es 13, `_BODY_FS` es 10 y `_APP_FS` es 10
 
 #### Scenario: Monitor chico
 
 - **WHEN** el toast se dibuja con `font_scale=0.85`
 - **THEN** los tres tamaños escalan pero el título sigue siendo ≥ al body y el body ≥ al de la app
+
+### Requirement: El título largo encoge la escala en bloque
+
+Si el ancho natural del título a la escala base excede la columna de texto, el
+toast SHALL calcular los tamaños efectivos con `_font_sizes`: el mismo factor
+para título, body y app, con pisos de 8 px y conservando el orden
+`title >= body >= app`. Pasado el piso, el ellipsize sigue siendo la salida
+para títulos absurdamente largos.
+`calc_card_height` SHALL usar los mismos tamaños efectivos que el render.
+
+#### Scenario: Título que no entra en una línea
+
+- **WHEN** el título natural es más ancho que la columna de 212 px
+- **THEN** los tres textos encogen en bloque, el título sigue siendo el mayor y
+  el título no agrega una línea extra al card
+
+#### Scenario: Fuente única de los tamaños efectivos
+
+- **WHEN** se compara el alto calculado con el render de un título largo
+- **THEN** ambos usan `_font_sizes` y no hay un tamaño duplicado en el widget
 
 ### Requirement: El alto acompaña a la escala sin romper el cap
 

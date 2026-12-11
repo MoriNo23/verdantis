@@ -31,9 +31,9 @@ GSK + gtk4-layer-shell, sin depender de Plasma. Reemplaza a mako/deadd.
   card). `scripts/dbus_check.py` cubre el contrato D-Bus end-to-end (`Notify` →
   `NotificationClosed` razón 3, incluida una notificación todavía en cola).
   OJO al parsear ids: `grep -o '[0-9]*'` sobre `(uint32 1,)` devuelve `32`.
-- CI en `.github/workflows/ci.yml`: corre los 191 tests + `pip-audit` + `pip check`
+- CI en `.github/workflows/ci.yml`: corre los 227 tests + `pip-audit` + `pip check`
   (los self-checks `test_gsk_shot.py` y `test_el_badge_real_se_construye_y_se_actualiza`
-  se saltean sin display, así que en CI pasan 189).
+  se saltean sin display, así que en CI pasan 225).
   El headless usaba `GDK_BACKEND=broadway` SIN servidor:GTK no inicializaba y los
   tests de widget crasheaban. Ahora el workflow levanta `gtk4-broadwayd` (paquete
   `libgtk-4-bin`) en `:5`; para reproducirlo en local, exportar
@@ -42,15 +42,26 @@ GSK + gtk4-layer-shell, sin depender de Plasma. Reemplaza a mako/deadd.
 - GTK4: cargar `libgtk4-layer-shell` con `ctypes.CDLL(..., RTLD_GLOBAL)` ANTES
   de `import gi` (en `toast_window.py` y `daemon.py`): si libwayland
   se carga primero, `is_supported()` da False. No hace falta `LD_PRELOAD`.
-- 9 módulos en `src/`:
+- 11 módulos en `src/`:
   - `verdantis.py` — entry point; `--daemon` delega al daemon; subcomandos
     `list`/`replay`/`clear` (historial) delegan a `replay`; el one-shot delega la rama
     de backend a `replay.mostrar_toast`. Import perezoso en todos los branches.
   - `daemon.py` — dueño del bus DBus (`Notify`, `CloseNotification`,
     `GetCapabilities`, `GetServerInformation`, signals), cola de toasts, click→action,
-    archivo al historial (`_persist_to_disk`, salvo hints `transient`).
-  - `toast_helpers.py` — iconos (.desktop exacto → tema), URLs, detección de
-    código de verificación, portapapeles (`wl-copy`, sin robar foco).
+    archivo al historial (`_persist_to_disk`, salvo hints `transient`). También
+    traspasa la cola a "sin leer" (`take_unread`), pausa/reanuda el pump y
+    sincroniza el badge y el atajo `inbox+N` de los toasts vivos.
+  - `systray.py` — `org.kde.StatusNotifierItem` + DBusMenu: `Activate`/
+    `SecondaryActivate` abren el centro; el `Title` y el menú muestran las no
+    leídas. Sin watcher el daemon sigue sirviendo notificaciones.
+  - `notification_center.py` — ventana del centro (Gtk4 normal): filtros
+    "Sin leer"/"Todas", tres densidades (Compacto/Cómodo/Detalle), avatares,
+    acciones "Abrir/Copiar/Descartar" y topbar "marcar todas"/"limpiar". El CSS
+    vive en `_css()`; los iconos de sus botones son Lucide vendorizados.
+  - `toast_helpers.py` — iconos (.desktop exacto → tema), placeholder de la
+    imagen izquierda (isotipo propio o inicial), URLs, detección de código de
+    verificación, portapapeles (`wl-copy`, sin robar foco) y `_lucide_icon`
+    (SVG → pixbuf cacheado por nombre/tamaño/color).
   - `toast_core.py` — métricas de layout (fuente única) y primitivas GSK:
     gradientes, sombra, hairline, pixbufs. Incluye `surface_size`/`layer_margins`:
     la surface layer-shell es mayor que la card para que la sombra no se recorte.
@@ -71,13 +82,17 @@ GSK + gtk4-layer-shell, sin depender de Plasma. Reemplaza a mako/deadd.
 - Métricas de layout: fuente única en `toast_window` (`_PAD`/`_rows_above_body`/...),
   consumidas por `_draw`, `calc_card_height` y `_eff_text_width`. No recomputar el
   stack a mano o divergen. Escala tipográfica: `_TITLE_FS`/`_BODY_FS`/`_APP_FS`
-  = 13/12/11; `calc_card_height` deriva el alto del body de `_BODY_FS`, no de una
-  constante propia (`toast-tipografia`). El CSS del centro vive en
-  `notification_center._css()` (foco con `DEFAULT_ACCENT`, no azul Adwaita).
-  Urgencia: `critical` (`urgency=2`) no expira — `_duration_for` en el daemon —
-  y su acento propio (`app_info.accent_for`, `#ef9a9a`) dibuja un rail GSK en
-  `ToastCard`. La cola pendiente se muestra en `_PendingBadge`
-  (layer-shell, sin foco), sincronizada por `_sync_badge` en el daemon.
+  = 13/10/10; `_font_sizes` encoge los tres en bloque cuando el título natural
+  no entra en la columna de 212 px (pisos 8/8/8, `toast-tipografia`).
+  `calc_card_height` deriva el alto del body de `_BODY_FS`, no de una constante
+  propia. El CSS del centro vive en `notification_center._css()` (foco con
+  `DEFAULT_ACCENT`, no azul Adwaita). Urgencia: `critical` (`urgency=2`) no
+  expira — `_duration_for` en el daemon — y su acento propio
+  (`app_info.accent_for`, `#ef9a9a`) dibuja un rail GSK en `ToastCard`.
+  La cola pendiente se muestra en `_PendingBadge` (layer-shell, sin foco) y en
+  el atajo `inbox+N` de la fila de app; `_sync_badge` actualiza ambos en los
+  toasts vivos. El click en la fila de app (no solo el pill) abre el centro,
+  pausa el pump y traspasa la cola a "sin leer" cerrando los toasts visibles.
 
 ## Build & test
 
@@ -117,7 +132,11 @@ GSK + gtk4-layer-shell, sin depender de Plasma. Reemplaza a mako/deadd.
 - TDD: test que falla primero (documenta el bug), luego fix mínimo, luego suite verde.
 - Resolución de .desktop: SOLO match exacto (`_exact_desktop_file`). El match difuso
   (`_find_desktop_file`) rompe con PWAs de Brave (`brave-<appid>.desktop`) — un
-  "brave" genérico cae en el PWA y muestra su icono/nombre.
+  "brave" genérico cae en el PWA y muestra su icono/nombre. El cache se reconstruye
+  con GLib.KeyFile y `_DESKTOP_TTL_S=60` (un miss solo re-escanea si el cache tiene
+  más de 60 s): con configparser y rebuild por lookup, 340 .desktop x 4 por card
+  bloqueaban ~1.9 s la animación del segundo toast. Un .desktop recién instalado
+  puede tardar hasta 60 s en aparecer.
 - Click en toast: emite `ActionInvoked` con la key real del sender (`_pick_action_key`)
   y/o `xdg-open` si hay URL. NUNCA lanzar la app (`Gio.DesktopAppInfo.launch`/`gtk-launch`)
   — abría ventanas de navegador duplicadas.
@@ -134,15 +153,18 @@ GSK + gtk4-layer-shell, sin depender de Plasma. Reemplaza a mako/deadd.
   `xat.com`/`127.0.0.1:8766`, y colapsa `\n\n+`). Los navegadores inyectan el URL del
   sitio como primer link; además el `set_height`+ellipsize de Pango colapsa TODO el
   body a esa línea si no se saca. El click sigue usando la URL extraída del body/hints.
-- Navegador (detección por `desktop-entry`/app_name con `_is_browser`): la línea de app
-  muestra "Brave - <título>" con ellipsis Pango y el título no se duplica (hide_title).
+- Navegador: la línea de app muestra sólo "Brave" y el summary va en su fila
+  de título (`hide_title=False`), con el body debajo. No se pliega el título en
+  la app: título + body juntos es la lectura correcta (regla revertida).
 - Iconos del tab: Brave manda `app_icon` como `file:///tmp/...` (usar `_local_path`) e
   `image-path` plano (va a la imagen izquierda). `image-data` = icono del tab → imagen
   izquierda; NO al banner.
 - Imagen izquierda: el slot de 80 px (`_IMAGE_LEFT_W`) está en TODOS los toasts. Cadena:
   imagen de la notificación (image-path / image-data del tab) → icono de la app (`.desktop`
-  exacto → tema) → placeholder con la inicial (`_make_placeholder_icon` + clip circular).
-  Nunca queda `None`: no existe la variante sin imagen (columna ancha, fuentes 12/13, gap
+  exacto → tema) → `_app_image_fallback` (isotipo oficial si es Verdantis; inicial si es
+  ajena, con clip circular). La fila de 16 px usa `_fallback_app_icon` (campana del tema);
+  el avatar del centro usa `_app_image_fallback`, no la campana.
+  Nunca queda `None`: no existe la variante sin imagen (columna ancha, fuentes 10/13, gap
   del HR). La columna de texto es una sola, 212 px, constante en reposo y hover (los 28 px
   del rail de descarte `_CLOSE_RAIL_W` están descontados y reservados siempre: el hover
   solo tiñe el rail, nunca reacomoda la card), y el texto arranca al top del slot

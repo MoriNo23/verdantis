@@ -198,13 +198,14 @@ def test_record_a_kwargs_duration_override(datos):
     assert replay.record_a_kwargs(_rec(duration=6000), duration=1000)["duration"] == 1000
 
 
-def test_record_a_kwargs_navegador_pliega_el_titulo(datos):
+def test_record_a_kwargs_navegador_no_pliega_titulo(datos):
     kw = replay.record_a_kwargs(_rec(
         app_name="Brave", summary="Respuesta lista",
         hints={"desktop-entry": "brave-browser-nightly"},
     ))
-    assert kw["app_label"] == "Brave - Respuesta lista"
-    assert kw["hide_title"] is True
+    assert kw.get("app_label") is None
+    assert kw.get("hide_title", False) is False
+    assert kw["titulo"] == "Respuesta lista"
 
 
 def test_record_a_kwargs_respeta_persistente(datos):

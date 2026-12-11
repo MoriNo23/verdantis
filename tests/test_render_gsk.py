@@ -22,8 +22,11 @@ def _widget(cuerpo="Tu código de verificación es 482193",
             acento="#80cbc4"):
     """Widget mínimo con los atributos que do_snapshot consulta."""
     w = wp.ToastCard.__new__(wp.ToastCard)
+    title_fs, body_fs, app_fs = wp._font_sizes(
+        "Título", wp._TEXT_COL_W - wp._CLOSE_RAIL_W, 1.0, False)
     w.__dict__.update(
         _cuerpo=cuerpo, _app_name="Brave", _hide_title=False, _expanded=False,
+        _title_fs=title_fs, _body_fs=body_fs, _app_fs=app_fs,
         _actions=acciones or [], _fraction=0.6, _hover=False,
         _accent_rgb=wp._hex_rgb(acento), _urgency=urgencia,
         _card_bg=wp._hex_rgb(wp._CARD_BG_HEX),
@@ -40,9 +43,12 @@ def _widget(cuerpo="Tu código de verificación es 482193",
         _copy_text=wp._find_code(cuerpo), _copy_done=False,
         _pressed_copy=False, _hover_copy=False, _hover_close=False,
         _pressed_action_idx=None, _pressed_close=False, _hover_action_idx=None,
+        _pending_count=0, _on_open_center=None, _panel_rect=None,
+        _hover_panel=False, _pressed_panel=False,
     )
     w.get_width = lambda: ancho
     w.get_height = lambda: alto
+    w.queue_draw = lambda: None
     return w
 
 
@@ -128,3 +134,30 @@ def test_alto_del_card_reserva_la_fila_de_copiar():
     assert w.desired_height() >= w._copy_rect[3], (
         "el botón Copiar queda fuera del card (alto %s < %s)"
         % (w.desired_height(), w._copy_rect[3]))
+
+
+def test_render_gsk_atajo_no_leidas_visible_y_abre_el_centro():
+    """Con cola pendiente, el toast pinta el pill y el click abre el centro y
+    cierra este toast (si no, el layer-shell taparía la ventana del centro)."""
+    abiertos, cerrados = [], []
+    w = _widget("Mensaje")
+    w._pending_count = 3
+    w._on_open_center = lambda: abiertos.append(True)
+    w._on_close = lambda source: cerrados.append(source)
+    snap = Gtk.Snapshot.new()
+    w.do_snapshot(snap)
+    assert w._panel_rect is not None, "con pendientes debe publicarse el rect"
+    x0, y0, x1, y1 = w._panel_rect
+    x, y = (x0 + x1) / 2, (y0 + y1) / 2
+    w._on_press_xy(x, y)
+    assert w._pressed_panel is True
+    w._on_release_xy(x, y)
+    assert abiertos == [True]
+    assert cerrados == ["user"]
+
+
+def test_render_gsk_atajo_no_leidas_oculto_sin_cola():
+    w = _widget("Mensaje")
+    w._on_open_center = lambda: None
+    w.do_snapshot(Gtk.Snapshot.new())
+    assert w._panel_rect is None

@@ -37,6 +37,10 @@ _CARD_RADIUS = 14          # 12 → 14: radio "card física" (estilo Mac)
 _TITLE_FS = 13
 _BODY_FS = 10
 _APP_FS = 10
+# Pisos al encoger por título largo: mantienen título > body >= app.
+_TITLE_MIN_FS = 8
+_BODY_MIN_FS = 8
+_APP_MIN_FS = 8
 
 _PLACEHOLDER_BG = "#313244"
 _PLACEHOLDER_FG = "#a6adc8"
@@ -520,4 +524,34 @@ def _layout_for(text, font_desc, width=None, ellipsize=False, wrap=False,
     return lay
 
 
-__all__ = ['_SHADOW_PAD', '_icon_tint', '_luminancia', '_cover_pixbuf', 'close_style', 'layer_margins', 'surface_size', 'x11_geometry', '_ACTIONS_GAP', '_ACTIONS_ROW_H', '_APP_FS', '_APP_ICON_BOX', '_APP_ROW_H', '_BODY_FS', '_BTN_GAP', '_CARD_BG_HEX', '_CARD_RADIUS', '_CARD_WIDTH', '_CLOSE_RAIL_W', '_FONT_OPTIONS', '_Frame', '_IMAGE_LEFT_GAP', '_IMAGE_LEFT_W', '_Layout', '_MIN_ALPHA', '_PAD', '_PANGO_TAGS', '_PLACEHOLDER_BG', '_PLACEHOLDER_FG', '_ROW_MIN_H', '_TEXT_COL_W', '_TITLE_FS', '_TITLE_ROW_H', '_TXT_APP_L', '_TXT_APP_R', '_TXT_BANDA_R', '_TXT_BODY_L', '_TXT_BODY_R', '_TXT_TITLE_L', '_TXT_TITLE_R', '_VIB_BORDER', '_VIB_BOTTOM', '_VIB_BTN_ALPHA', '_VIB_BTN_HOVER', '_VIB_BTN_PRESSED', '_VIB_INSET', '_VIB_SHADOW', '_VIB_SHADOW_BLUR', '_VIB_SHADOW_DY', '_VIB_TOP', '_append_sink', '_append_text', '_body_layout', '_body_metrics', '_count_body_lines', '_create_layout', '_has_pango_markup', '_hex_rgb', '_layout_for', '_layout_metrics', '_make_circular', '_make_placeholder_icon', '_parse_actions', '_rect', '_resample', '_rgba', '_round_fill', '_rounded', '_rows_above_body', '_sanitize_pango_markup', '_stop', '_texture', 'rrect']
+def _font_sizes(titulo, text_col_w, font_scale=1.0, hide_title=False):
+    """Tamaños efectivos del texto: encoge si el título no entra en una línea.
+
+    Se mide el ancho NATURAL del título (sin wrap ni ellipsize) a la escala
+    base y se aplica el mismo factor al body y a la app: un título largo no
+    fuerza un corte feo y la jerarquía sigue siendo título > body >= app. Los
+    pisos evitan tamaños ilegibles; pasado el piso, el ellipsize sigue siendo
+    la salida para títulos absurdamente largos.
+    """
+    title_base = max(9, round(_TITLE_FS * font_scale))
+    body_base = max(9, round(_BODY_FS * font_scale))
+    app_base = max(8, round(_APP_FS * font_scale))
+    if hide_title or not (titulo or "").strip() or text_col_w <= 0:
+        return title_base, body_base, app_base
+    lay = _layout_for(
+        titulo, Pango.FontDescription("Manrope Bold " + str(title_base)))
+    ancho = lay.get_pixel_size()[0]
+    if ancho <= text_col_w:
+        return title_base, body_base, app_base
+    min_scale = _TITLE_MIN_FS / float(title_base)
+    scale = max(min_scale, min(1.0, text_col_w / float(ancho)))
+    # floor, no round: con round un título que sobra por 1 px podía quedarse
+    # en el mismo tamaño y seguir cortándose.
+    title_fs = max(_TITLE_MIN_FS, int(title_base * scale))
+    real = title_fs / float(title_base)
+    return (title_fs,
+            max(_BODY_MIN_FS, round(body_base * real)),
+            max(_APP_MIN_FS, round(app_base * real)))
+
+
+__all__ = ['_SHADOW_PAD', '_icon_tint', '_luminancia', '_cover_pixbuf', 'close_style', 'layer_margins', 'surface_size', 'x11_geometry', '_ACTIONS_GAP', '_ACTIONS_ROW_H', '_APP_FS', '_APP_ICON_BOX', '_APP_MIN_FS', '_APP_ROW_H', '_BODY_FS', '_BODY_MIN_FS', '_BTN_GAP', '_CARD_BG_HEX', '_CARD_RADIUS', '_CARD_WIDTH', '_CLOSE_RAIL_W', '_FONT_OPTIONS', '_Frame', '_IMAGE_LEFT_GAP', '_IMAGE_LEFT_W', '_Layout', '_MIN_ALPHA', '_PAD', '_PANGO_TAGS', '_PLACEHOLDER_BG', '_PLACEHOLDER_FG', '_ROW_MIN_H', '_TEXT_COL_W', '_TITLE_FS', '_TITLE_MIN_FS', '_TITLE_ROW_H', '_TXT_APP_L', '_TXT_APP_R', '_TXT_BANDA_R', '_TXT_BODY_L', '_TXT_BODY_R', '_TXT_TITLE_L', '_TXT_TITLE_R', '_VIB_BORDER', '_VIB_BOTTOM', '_VIB_BTN_ALPHA', '_VIB_BTN_HOVER', '_VIB_BTN_PRESSED', '_VIB_INSET', '_VIB_SHADOW', '_VIB_SHADOW_BLUR', '_VIB_SHADOW_DY', '_VIB_TOP', '_append_sink', '_append_text', '_body_layout', '_body_metrics', '_font_sizes', '_count_body_lines', '_create_layout', '_has_pango_markup', '_hex_rgb', '_layout_for', '_layout_metrics', '_make_circular', '_make_placeholder_icon', '_parse_actions', '_rect', '_resample', '_rgba', '_round_fill', '_rounded', '_rows_above_body', '_sanitize_pango_markup', '_stop', '_texture', 'rrect']

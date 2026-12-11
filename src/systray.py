@@ -100,10 +100,12 @@ def _pixmap_verdantis(size=48):
 class TrayIcon:
     """Exporta el ítem y el menú; `start()` es idempotente."""
 
-    def __init__(self, conn=None, on_open=None, on_clear=None):
+    def __init__(self, conn=None, on_open=None, on_clear=None,
+                 unread_count=None):
         self._conn = conn
         self._on_open = on_open or (lambda: None)
         self._on_clear = on_clear or (lambda: None)
+        self._unread = unread_count or (lambda: 0)
         self._registrado = False
         self._pixmap = None
         self._nombre = "org.kde.StatusNotifierItem-%d-1" % os.getpid()
@@ -157,10 +159,18 @@ class TrayIcon:
     # ── SNI ──────────────────────────────────────────────────────────────
 
     def _prop_sni(self, _conn, _sender, _path, _iface, prop):
+        sin_leer = 0
+        try:
+            sin_leer = int(self._unread())
+        except Exception:
+            pass
+        titulo = "Verdantis"
+        if sin_leer:
+            titulo += " — %d sin leer" % sin_leer
         valores = {
             "Category": GLib.Variant("s", "ApplicationStatus"),
             "Id": GLib.Variant("s", "verdantis"),
-            "Title": GLib.Variant("s", "Verdantis"),
+            "Title": GLib.Variant("s", titulo),
             "Status": GLib.Variant("s", "Active"),
             "IconName": GLib.Variant("s", "preferences-desktop-notification"),
             "IconPixmap": GLib.Variant("a(iiay)", self._pixmap),
@@ -188,10 +198,17 @@ class TrayIcon:
             return GLib.Variant("s", "normal")
         return None
 
+    def _items(self):
+        try:
+            sin_leer = int(self._unread())
+        except Exception:
+            sin_leer = 0
+        return nc.menu_items(unread=sin_leer)
+
     def _layout(self):
         """(id, props, hijos) raíz + items, en la forma que espera DBusMenu."""
         hijos = []
-        for item in nc.menu_items():
+        for item in self._items():
             props = {
                 "label": GLib.Variant("s", item["label"]),
                 "enabled": GLib.Variant("b", True),
@@ -212,7 +229,7 @@ class TrayIcon:
             if method == "GetGroupProperties":
                 ids, _props = params.unpack()
                 items = []
-                for item in nc.menu_items():
+                for item in self._items():
                     if item["id"] in ids:
                         items.append((item["id"], {
                             "label": GLib.Variant("s", item["label"]),
@@ -235,7 +252,7 @@ class TrayIcon:
             invocation.return_dbus_error("org.verdantis.Error", str(e))
 
     def _accion(self, item_id):
-        for item in nc.menu_items():
+        for item in self._items():
             if item["id"] != item_id:
                 continue
             if item["action"] == "open":

@@ -21,14 +21,13 @@ gi.require_version('Gtk4LayerShell', '1.0')
 from gi.repository import Gtk, Gdk, GdkPixbuf, Gtk4LayerShell, GLib, Gio
 
 from app_info import APP_ID, APP_NAME, DEFAULT_ACCENT, VENDOR, accent_for
-from toast_helpers import browser_labels
 from toast_window import (
     ToastWindow,
     _extract_markup_url,
 )
 import history_store
 
-VERSION = "0.19.0"
+VERSION = "0.20.0"
 # Versión del spec freedesktop que el daemon realmente sirve (posición 4 de
 # GetServerInformation). 1.2 es lo que declaran dunst/mako/Plasma 6.3.6: no
 # hay features de 1.3 implementadas, no se anuncia.
@@ -50,17 +49,6 @@ def _debe_archivar(hints):
     """¿La notificación va al historial del replay? Las `transient` no: la app
     las trata como efímeras (nada que volver a ver)."""
     return not hints.get("transient", False)
-
-
-def _is_browser(app_name, desktop_entry):
-    """¿El sender es un navegador? Detección por desktop-entry (brave-browser,
-    firefox, chromium...) o por app_name conocido. Para navegadores la línea de
-    app muestra "Navegador - <tab>" y el título se pliega ahí."""
-    blob = "{} {}".format(app_name or "", desktop_entry or "").lower()
-    return any(b in blob for b in (
-        "brave", "chrome", "chromium", "firefox", "edge", "vivaldi",
-        "opera", "browser",
-    ))
 
 
 def _local_path(p):
@@ -389,8 +377,17 @@ class NotificationManager:
         self._active = []
         # Cola de entrada pendiente de mostrar: lista de (nid, kwargs, urgency).
         self._pending = []
+        # Notificaciones que esperaban toast y el usuario abrió el centro:
+        # se manejan ahí (sin desfilar) hasta que las lea o descarte.
+        self._unread = {}
+        # Con el centro abierto no se muestran toasts nuevos: el pump queda
+        # pausado y lo que llegue espera en `_pending` (badge visible).
+        self._paused = False
         # Badge de pendientes: se crea bajo demanda (nunca en headless tests).
         self._badge = None
+        # Callback al centro (lo inyecta NotificationDaemon). Necesario para el
+        # atajo "N no leídas" del toast.
+        self._open_center = None
         # scheduler inyectable (tests sin GLib): callable(ms, cb) -> id.
         # None => GLib.timeout_add sobre el MainLoop del daemon.
         self._scheduler = scheduler
@@ -405,6 +402,10 @@ class NotificationManager:
 
     def set_dbus(self, bus):
         self._dbus_bus = bus
+
+    def set_open_center(self, cb):
+        """Inyecta el callback al centro (atajo 'N no leídas' del toast)."""
+        self._open_center = cb
 
     def _schedule(self, ms, cb):
         if self._scheduler is not None:
@@ -424,6 +425,8 @@ class NotificationManager:
         Re-agenda si queda pendiente y hay hueco. Un-shot: retorna False para que
         GLib no lo repita."""
         self._pump_scheduled = False
+        if self._paused:
+            return False
         if self._pending and len(self._active) < self.MAX_VISIBLE:
             nid, kwargs, _urg = self._pending.pop(0)
             self._show_popup(nid, kwargs)
@@ -432,6 +435,75 @@ class NotificationManager:
             self._schedule(self.STAGGER_MS, self._pump)
         self._sync_badge()
         return False
+
+    # ── cola ↔ centro de no leídas ───────────────────────────────────────
+
+    def pause_pump(self):
+        """Con el centro abierto no se muestran toasts nuevos."""
+        self._paused = True
+
+    def resume_pump(self):
+        self._paused = False
+        self._ensure_pump()
+
+    def take_unread(self):
+        """Traspasa la cola pendiente a "sin leer" y pausa el pump.
+
+        Lo que esperaba turno deja de desfilar como toast: se maneja en el
+        centro (abrir/descartar). Devuelve las entradas visibles para la vista.
+        """
+        self._paused = True
+        # El centro es la superficie de ahora: las cards visibles se cierran
+        # para no quedar flotando encima de la ventana normal (layer-shell TOP)
+        # y porque su cola ya se maneja en el panel. Quedan en el historial.
+        for _nid, popup in list(self._active):
+            try:
+                popup._close("user")
+            except Exception:
+                pass
+        self._active = []
+        for nid, kwargs, _urg in self._pending:
+            info = self._notifications.get(nid, {})
+            self._unread[nid] = {
+                "id": nid,
+                "timestamp": info.get("ts", time.time()),
+                "app_name": kwargs.get("app_name", ""),
+                "desktop_entry": kwargs.get("desktop_entry", ""),
+                "summary": kwargs.get("titulo", ""),
+                "body": kwargs.get("cuerpo", ""),
+                "url": info.get("url", ""),
+                "actions": list(info.get("actions", [])),
+                "app_icon": kwargs.get("app_icon", ""),
+                "icon_path": kwargs.get("icon_path"),
+                "unread": True,
+            }
+        self._pending = []
+        self._sync_badge()
+        return self.unread_items()
+
+    def unread_items(self):
+        return list(self._unread.values())
+
+    def unread_count(self):
+        return len(self._unread)
+
+    def resolve_unread(self, nid, source="user", activate=False):
+        """Saca una no leída del centro y emite el cierre que la app espera.
+
+        `activate=True` es "Abrir": dispara ActionInvoked/xdg-open (mismo
+        camino que el click del toast) y después cierra con razón 2. Descartar
+        solo cierra. Best-effort: nunca rompe la UI por un id que ya no está.
+        """
+        if nid not in self._unread:
+            return False
+        if activate:
+            self._on_action_invoked(nid, None)
+        self._unread.pop(nid, None)
+        self._notifications.pop(nid, None)
+        self._dedup = {k: v for k, v in self._dedup.items() if v[0] != nid}
+        self._emit_closed(nid, source)
+        self._drenar_cola()
+        return True
 
     def _extract_url(self, hints):
         url = None
@@ -536,6 +608,7 @@ class NotificationManager:
             "urgency": urgency,
             "sender": sender,
             "is_resident": is_resident,
+            "ts": now,
         }
 
         image_left_path = _local_path(hints.get("image-path", ""))
@@ -590,12 +663,6 @@ class NotificationManager:
             "actions": actions,
             "action_icons": bool(hints.get("action-icons", False)),
         }
-
-        # Navegadores: la línea de app = "Brave - <tab>" (el tab = summary, que es
-        # el nombre de la notificación/pestaña) y el título se pliega ahí.
-        if _is_browser(app_name, desktop_entry):
-            kwargs["app_label"], kwargs["hide_title"] = browser_labels(
-                app_name, summary, body)
 
         # Batching: toda notificación entra a la cola pendiente y se muestra
         # una por vez cada STAGGER_MS (ver _pump). Así un burst no aparece
@@ -697,6 +764,13 @@ class NotificationManager:
 
     def _sync_badge(self):
         """Muestra/oculta el badge de pendientes según el estado de la cola."""
+        # El atajo «N no leídas» de cada card también sigue la cola viva: si
+        # no, el primer toast sigue mostrando el conteo que tenía al nacer.
+        for _nid, popup in self._active:
+            try:
+                popup.set_pending_count(len(self._pending))
+            except Exception:
+                pass
         if self._badge is None:
             try:
                 self._badge = _PendingBadge(self._corner)
@@ -720,6 +794,11 @@ class NotificationManager:
         self._sync_badge()
 
     def _show_popup(self, nid, kwargs):
+        # El atajo "N no leídas" refleja la cola RESTANTE (el actual ya está
+        # saliendo) y abre el centro, que la traspasa a la sección Sin leer.
+        kwargs = dict(kwargs)
+        kwargs["pending_count"] = len(self._pending)
+        kwargs["on_open_center"] = self._open_center
         popup = ToastWindow(**kwargs)
         idx = len(self._active)
         # Stagger del auto-close: la posición 0 mantiene su duration base; las
@@ -762,6 +841,8 @@ class NotificationManager:
         cierre: el explícito (`_close_id`: cierre del usuario, replaces_id,
         dedup) y el vencimiento por timer (`_on_closed`).
         """
+        if self._paused:
+            return
         if self._pending and len(self._active) < self.MAX_VISIBLE:
             nid2, qk2, _ = self._pending.pop(0)
             self._show_popup(nid2, qk2)
@@ -775,6 +856,11 @@ class NotificationManager:
         (_on_closed); uno todavía EN COLA no tiene popup, así que emite acá
         o la app que lo cerró se queda esperando la señal (spec
         `contrato-dbus`)."""
+        if nid in self._unread:
+            # Ya no está en la cola: la app que cierra la notificación merece
+            # su NotificationClosed igual (razón 3 si vino del bus).
+            self.resolve_unread(nid, source=source)
+            return
         en_cola = any(qid == nid for qid, _, _ in self._pending)
         for i, (aid, popup) in enumerate(self._active):
             if aid == nid:
@@ -882,6 +968,7 @@ class NotificationDaemon:
     def __init__(self, corner="top-right"):
         self._corner = corner
         self._manager = NotificationManager(corner)
+        self._manager.set_open_center(self._open_center)
         self._bus = None
         self._loop = None
         self._owned = False
@@ -944,13 +1031,23 @@ class NotificationDaemon:
     # ── bandeja (StatusNotifierItem) y centro de historial ──────────────
 
     def _show_center(self):
-        if self._center is None:
-            from notification_center import CenterWindow
-            self._center = CenterWindow()
-        self._center.show()
+        try:
+            if self._center is None:
+                from notification_center import CenterWindow
+                self._center = CenterWindow(manager=self._manager)
+            self._center.show()
+        except Exception:
+            # Si el centro no se puede abrir, no dejar el pump pausado para
+            # siempre: los toasts tienen que seguir saliendo.
+            self._manager.resume_pump()
+            raise
         return False              # GLib.idle_add: correr una sola vez
 
     def _open_center(self):
+        # Pausar YA: el click del toast cierra esa card y `_close_id` drenaría
+        # la cola antes de que el idle abra el centro (un toast alcanzaría a
+        # salir y se perdería el traspaso a "sin leer").
+        self._manager.pause_pump()
         # El click de la bandeja llega en medio de una llamada D-Bus: crear la
         # ventana ahí adentro deja el mensaje sin responder. Se difiere al loop.
         GLib.idle_add(self._show_center)
@@ -981,6 +1078,7 @@ class NotificationDaemon:
         self._systray = TrayIcon(
             on_open=self._open_center,
             on_clear=self._clear_history,
+            unread_count=self._manager.unread_count,
         )
         self._systray.start()       # best-effort: sin systray sigue sin bandeja
         self._loop.run()

@@ -102,10 +102,10 @@ def record_a_kwargs(record, duration=None):
         d = 0
 
     url = record.get("url") or ""
-    # Import perezoso: la detección de navegador y la defensa de URLs locales
-    # viven en el daemon (que sí importa gi) y el replay ya paga gi al dibujar,
-    # pero `list`/`clear` no tocan display.
-    from daemon import _is_browser, _is_local_url
+    # Import perezoso: la defensa de URLs locales vive en el daemon (que sí
+    # importa gi) y el replay ya paga gi al dibujar, pero `list`/`clear` no
+    # tocan display.
+    from daemon import _is_local_url
     if url and _is_local_url(url):
         url = ""
 
@@ -128,11 +128,6 @@ def record_a_kwargs(record, duration=None):
         # Los botones reproducidos renderizan por fidelidad, no ejecutan.
         "buttons_actionable": False,
     }
-    if _is_browser(app_name, hints.get("desktop-entry", "")):
-        # Misma regla que el daemon: se pliega sólo si hay body que mostrar.
-        from toast_helpers import browser_labels
-        kwargs["app_label"], kwargs["hide_title"] = browser_labels(
-            app_name, summary, record.get("body") or "")
     return kwargs
 
 

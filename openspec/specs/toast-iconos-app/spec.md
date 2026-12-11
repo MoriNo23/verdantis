@@ -68,14 +68,36 @@ El logo de 16 px SHALL renderizarse preservando el aspect ratio: el icono comple
 
 ### Requirement: Fallback visible cuando ninguna fuente resuelve
 
-Cuando ninguna fuente resuelve el logo, la fila de app SHALL dibujar un placeholder genérico en el slot del icono — el slot nunca queda vacío — y el layout de la fila SHALL ser estable: el texto de la app conserva el mismo desplazamiento con logo resuelto o con placeholder.
+Cuando ninguna fuente resuelve el logo, el toast y el centro SHALL usar un
+fallback válido en el slot del icono — el slot nunca queda vacío. Para las
+notificaciones propias de Verdantis (app_name o `desktop-entry` que matchee
+`APP_NAME`/`APP_ID`) SHALL usarse el isotipo oficial
+`assets/verdantis-icon.png`. Para una app ajena sin icono, el logo de 16 px de
+la fila de app SHALL usar un icono libre del tema
+(`preferences-desktop-notification`, con `dialog-information` y `help-about`
+como respaldo), y solo si el tema no resuelve, la inicial dibujada. La imagen
+izquierda de 80 px y el avatar del centro SHALL usar la inicial dibujada para
+una app ajena sin icono, no la campana genérica. El layout de la fila SHALL ser estable:
+el texto de la app conserva el mismo desplazamiento con logo resuelto o con
+fallback.
+
+#### Scenario: Notificación propia de Verdantis
+- **WHEN** llega una notificación sin icono con `app_name="Verdantis"`
+- **THEN** el toast y el centro muestran el isotipo oficial del proyecto
 
 #### Scenario: Sender desconocido sin icono
-- **WHEN** llega una notificación de una app sin archivo, sin `.desktop` exacto y sin icono en el tema
-- **THEN** la fila de app muestra el placeholder genérico en el slot del logo
+- **WHEN** llega una notificación de una app sin archivo, sin `.desktop` exacto
+  y sin icono en el tema
+- **THEN** la fila de app muestra la campana de notificaciones y la imagen
+  izquierda y el centro muestran la inicial de la app; nunca la marca de
+  Verdantis
 
-#### Scenario: Layout estable con placeholder
-- **WHEN** se compara la fila de app con logo resuelto vs. con placeholder
+#### Scenario: Sin tema (headless)
+- **WHEN** ni el isotipo ni el icono del tema se pueden cargar
+- **THEN** se dibuja la inicial de la app como último recurso
+
+#### Scenario: Layout estable con fallback
+- **WHEN** se compara la fila de app con logo resuelto vs. con fallback
 - **THEN** el texto de la app arranca en el mismo desplazamiento horizontal en ambos casos
 
 ### Requirement: La regla de match exacto de .desktop se conserva
