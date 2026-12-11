@@ -222,7 +222,6 @@ src/
   app_info.py             single source of identity (name, id, vendor, accent)
 assets/                vector-born PNG brand: 16–512 px icon, squircle app icon, 1600x520 wordmark
 tests/                 D-Bus contract, audit, history/replay + sensitivity metatests
-mockups/               Next.js visual docs of the toast (may diverge)
 ```
 
 ## Brand assets
@@ -242,21 +241,6 @@ The systray `StatusNotifierItem` ships the real mark as its `IconPixmap`
 (`systray._pixmap_verdantis`), so it no longer draws a placeholder letter.
 On install, the icon is also copied to `hicolor/*/apps/verdantis.png` so themed
 icon lookups can resolve `verdantis` by name.
-
-## Mockups
-
-`mockups/` is a Next.js app that documents the toast visually: variants,
-geometry and tokens. It is documentation and **may diverge** — the source of
-truth for behavior is `openspec/specs/` plus the code.
-
-```bash
-cd mockups
-pnpm i
-pnpm dev      # http://localhost:3000
-```
-
-Pages: `/` (variants), `/anatomia` (px dimensions), `/tokens` (palette and
-metrics).
 
 ## Development
 

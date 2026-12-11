@@ -44,19 +44,6 @@ jobs:
           gtk4-broadwayd "$BROADWAY_DISPLAY" &
           .venv/bin/python -m pytest tests/ -q
 
-      - name: Node para mockups
-        uses: actions/setup-node@v4
-        with:
-          node-version: '22'
-
-      - name: Mockups (audit + build)
-        run: |
-          cd mockups
-          corepack enable
-          pnpm install --frozen-lockfile
-          pnpm audit --audit-level=moderate
-          pnpm build
-
       - name: Auditoría de dependencias
         run: |
           .venv/bin/pip install -r requirements-audit.txt

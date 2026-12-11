@@ -102,13 +102,9 @@ GSK + gtk4-layer-shell, sin depender de Plasma. Reemplaza a mako/deadd.
   sensibilidad, <5s).
   La suite de render completa fue eliminada a pedido del usuario
   (recuperable por historia de git).
-- Mockups del toast: viven en `mockups/` (app Next.js + wireframe-ui, parte
-  de main). Correr con `pnpm dev` dentro de la carpeta y editar el JSX
-  directamente — tokens en `mockups/src/lib/toast-tokens.ts` con la constante
-  original de `toast_window.py` comentada en cada valor. Sin validador: los
-  mockups son documentación visual y PUEDEN divergir; la verdad del
-  comportamiento son los specs de `openspec/specs/` y el código. (El tablero
-  anterior se retiró con este cambio; recuperable por `ba091a4` en git.)
+- Sin mockups: el diseño se aplica y verifica en la app GTK real (toast +
+  centro). La verdad del comportamiento son los specs de `openspec/specs/` y
+  el código; `scripts/visual_check.sh` cubre el render offscreen.
 - Los tests son headless: `tests/conftest.py` es el dueño del `GDK_BACKEND` (wayland
   si hay `WAYLAND_DISPLAY`, offscreen si no) y del path hacia `src/` — corre antes que
   cualquier módulo de test, así que los archivos no repiten ese preámbulo.

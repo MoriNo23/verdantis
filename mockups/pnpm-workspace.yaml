@@ -1,6 +1,0 @@
-allowBuilds:
-  sharp: false
-  unrs-resolver: false
-
-overrides:
-  minimatch: ^11.0.1
