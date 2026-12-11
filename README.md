@@ -245,6 +245,8 @@ icon lookups can resolve `verdantis` by name.
 ## Development
 
 ```bash
+bash scripts/check.sh                    # suite + D-Bus contract + offscreen reftest
+bash scripts/check.sh --fast             # suite only (~3 s); the pre-push hook runs this
 .venv/bin/python -m pytest tests/ -q     # D-Bus contract, audit, replay (+ metatests)
 .venv/bin/python scripts/dbus_check.py   # end-to-end Notify -> CloseNotification
 bash scripts/visual_check.sh             # deterministic offscreen toast reftest
@@ -253,7 +255,9 @@ bash scripts/visual_check.sh --live      # optional on-screen smoke (needs a liv
 
 The visual reftest renders the real widget through GSK to PNG, so it does not
 depend on KWin granting screenshots. CI (`.github/workflows/ci.yml`) runs the
-suite plus `pip-audit` and `pip check`.
+suite plus `pip-audit` and `pip check`. A version bump also gets an annotated
+`vX.Y.Z` tag, so any release can be checked out again; the `pre-push` hook in
+`.githooks/` keeps a red suite from reaching `main`.
 
 - Product map: `PRD.md`.
 - Formal behavior truth: `openspec/specs/`.
