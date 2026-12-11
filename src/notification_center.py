@@ -14,7 +14,6 @@ Este módulo expone:
 import html
 import os
 import re
-import subprocess
 import time
 
 _BODY_MAX = 200
@@ -232,17 +231,6 @@ def _boton(texto=None, icono=None, tooltip=None, css=None):
     if css:
         btn.add_css_class(css)
     return btn
-
-
-def _abrir_url(url):
-    if not url:
-        return
-    try:
-        subprocess.Popen(["xdg-open", url],
-                         stdout=subprocess.DEVNULL,
-                         stderr=subprocess.DEVNULL)
-    except Exception:
-        pass
 
 
 def _host(url):
@@ -774,7 +762,8 @@ class CenterWindow:
                 pass
             self.refresh()
             return
-        _abrir_url(rec.get("url") or "")
+        from toast_helpers import _open_url
+        _open_url(rec.get("url") or "")
 
     def _descartar(self, rec):
         if self._manager is None:

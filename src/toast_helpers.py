@@ -393,4 +393,18 @@ def _extract_markup_url(text):
     return ""
 
 
-__all__ = ['_BARE_HOST_RE', '_CODE_CONTEXT_RE', '_CODE_RE', '_CODE_WORDS', '_DESKTOP_DIRS', '_FONT_DIR', '_URL_RE', '_app_image_fallback', '_copy_to_clipboard', '_desktop_cache', '_exact_desktop_file', '_extract_markup_url', '_fallback_app_icon', '_find_code', '_get_app_display_name', '_get_app_icon_from_desktop', '_icon_from_theme', '_lucide_icon', '_rebuild_desktop_cache', '_register_bundled_font', '_strip_urls', '_tiene_comando']
+def _open_url(url):
+    """Abre una URL con `xdg-open` sin bloquear ni robar foco.
+
+    Única copia del lanzamiento: daemon (click del toast), centro y replay.
+    """
+    if not url:
+        return
+    try:
+        subprocess.Popen(["xdg-open", url],
+                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    except Exception:
+        pass
+
+
+__all__ = ['_BARE_HOST_RE', '_CODE_CONTEXT_RE', '_CODE_RE', '_CODE_WORDS', '_DESKTOP_DIRS', '_FONT_DIR', '_URL_RE', '_app_image_fallback', '_copy_to_clipboard', '_desktop_cache', '_exact_desktop_file', '_extract_markup_url', '_fallback_app_icon', '_find_code', '_get_app_display_name', '_get_app_icon_from_desktop', '_icon_from_theme', '_lucide_icon', '_open_url', '_rebuild_desktop_cache', '_register_bundled_font', '_strip_urls', '_tiene_comando']

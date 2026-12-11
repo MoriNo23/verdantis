@@ -31,9 +31,9 @@ GSK + gtk4-layer-shell, sin depender de Plasma. Reemplaza a mako/deadd.
   card). `scripts/dbus_check.py` cubre el contrato D-Bus end-to-end (`Notify` →
   `NotificationClosed` razón 3, incluida una notificación todavía en cola).
   OJO al parsear ids: `grep -o '[0-9]*'` sobre `(uint32 1,)` devuelve `32`.
-- CI en `.github/workflows/ci.yml`: corre los 228 tests + `pip-audit` + `pip check`
+- CI en `.github/workflows/ci.yml`: corre los 231 tests + `pip-audit` + `pip check`
   (los self-checks `test_gsk_shot.py` y `test_el_badge_real_se_construye_y_se_actualiza`
-  se saltean sin display, así que en CI pasan 226).
+  se saltean sin display, así que en CI pasan 229).
   El headless usaba `GDK_BACKEND=broadway` SIN servidor:GTK no inicializaba y los
   tests de widget crasheaban. Ahora el workflow levanta `gtk4-broadwayd` (paquete
   `libgtk-4-bin`) en `:5`; para reproducirlo en local, exportar
@@ -48,6 +48,7 @@ GSK + gtk4-layer-shell, sin depender de Plasma. Reemplaza a mako/deadd.
     de backend a `replay.mostrar_toast`. Import perezoso en todos los branches.
   - `daemon.py` — dueño del bus DBus (`Notify`, `CloseNotification`,
     `GetCapabilities`, `GetServerInformation`, signals), cola de toasts, click→action,
+    reintento del nombre si otro daemon lo toma,
     archivo al historial (`_persist_to_disk`, salvo hints `transient`). También
     traspasa la cola a "sin leer" (`take_unread`), pausa/reanuda el pump y
     sincroniza el badge y el atajo `inbox+N` de los toasts vivos.
@@ -190,8 +191,12 @@ GSK + gtk4-layer-shell, sin depender de Plasma. Reemplaza a mako/deadd.
 - `/tmp` es tmpfs de 1.9G: las corridas de pytest acumulan basura en
   `/tmp/pytest-of-fullmetal` y lo llenan (`Errno 28`). Limpiar con `rm -rf /tmp/pytest-of-fullmetal`.
 - El daemon compite por `org.freedesktop.Notifications` con el daemon de notificaciones
-  de Plasma. Si plasmashell lo reclama, verdantis pierde el nombre y queda idle
-  (NameLost). Verificar owner con `busctl --user list | grep Notifications`.
+  de Plasma. Si plasmashell lo reclama, verdantis pierde el nombre (NameLost):
+  lo avisa en stderr (journal) y reintenta cada 30 s (`REINTENTO_BUS_S`), así
+  se recupera solo cuando Plasma lo suelta. Verificar owner con
+  `busctl --user list | grep Notifications`. Límite: el unit es `Type=dbus`, así
+  que si el nombre no se libera dentro de `TimeoutStartSec` systemd mata el
+  proceso y `Restart=on-failure` lo vuelve a levantar (reintento cada 90 s).
 - Reinicio: `systemctl --user restart verdantis.service` (Type=dbus, BusName=...).
 - Import de gi: `import toast_window` PRIMERO carga libgtk4-layer-shell con
   RTLD_GLOBAL antes que libwayland. Si otro módulo importa Gtk/Gdk antes,

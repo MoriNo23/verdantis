@@ -59,3 +59,20 @@ El daemon SHALL tratar estos paths como no-cierre y no emitir señal alguna por 
 #### Scenario: Respuesta completa
 - **WHEN** un cliente llama `GetServerInformation`
 - **THEN** recibe `("Verdantis", "MoriNo23", <VERSION del proyecto>, "1.2")`
+
+### Requirement: Perder el nombre del bus no deja al daemon idle en silencio
+
+Si otro proceso reclama `org.freedesktop.Notifications` (plasmashell al
+reconectar), el daemon SHALL dejar constancia en stderr (journal) y SHALL
+reintentar reclamar el nombre cada 30 s sobre la conexión viva, hasta
+recuperarlo. El aviso SHALL emitirse una sola vez por pérdida, no una vez por
+intento. Recuperar el nombre SHALL dejar también constancia en stderr.
+Reintentar SHALL NOT volver a registrar el object path D-Bus.
+
+#### Scenario: Otro daemon toma el nombre
+- **WHEN** plasmashell reclama `org.freedesktop.Notifications`
+- **THEN** el journal registra la pérdida y el daemon reintenta cada 30 s
+
+#### Scenario: Plasma suelta el nombre
+- **WHEN** el otro daemon libera el nombre
+- **THEN** verdantis lo recupera en el siguiente reintento, lo registra y vuelve a recibir notificaciones

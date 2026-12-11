@@ -217,7 +217,7 @@ def test_record_a_kwargs_con_url_arma_click_que_abre_y_pide_cierre(datos, monkey
     """Spec `replay`: el click del toast reproducido abre la URL archivada
     con xdg-open y pide el cierre retornando True (no hay daemon que cierre)."""
     popen = Mock()
-    monkeypatch.setattr(replay.subprocess, "Popen", popen)
+    monkeypatch.setattr("toast_helpers.subprocess.Popen", popen)
     kw = replay.record_a_kwargs(_rec(url="https://ejemplo.com/x"))
     assert callable(kw["on_click"]), "con URL archivada debe haber click"
     assert kw["on_click"]() is True

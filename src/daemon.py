@@ -5,7 +5,7 @@ import ipaddress
 import json
 import os
 import socket
-import subprocess
+import sys
 import time
 os.environ.setdefault('GDK_BACKEND', 'wayland')
 
@@ -25,9 +25,15 @@ from toast_window import (
     ToastWindow,
     _extract_markup_url,
 )
+# Después de toast_window: ese import carga layer-shell con RTLD_GLOBAL antes
+# de gi (ver pitfall en AGENTS.md).
+from toast_helpers import _open_url
 import history_store
 
-VERSION = "0.20.1"
+VERSION = "0.20.2"
+_NOMBRE_BUS = "org.freedesktop.Notifications"
+# Cada cuánto se reintenta reclamar el bus si otro daemon (plasmashell) lo tomó.
+REINTENTO_BUS_S = 30
 # Versión del spec freedesktop que el daemon realmente sirve (posición 4 de
 # GetServerInformation). 1.2 es lo que declaran dunst/mako/Plasma 6.3.6: no
 # hay features de 1.3 implementadas, no se anuncia.
@@ -918,10 +924,7 @@ class NotificationManager:
         if url and _is_local_url(url):
             url = ""
         if url and not action_key:
-            try:
-                subprocess.Popen(["xdg-open", url], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-            except Exception:
-                pass
+            _open_url(url)
 
         # Cierre inmediato del popup visual con fuente "action": su callback
         # dispara _on_closed, que emite NotificationClosed razón 2 — DESPUÉS
@@ -972,6 +975,8 @@ class NotificationDaemon:
         self._bus = None
         self._loop = None
         self._owned = False
+        self._retry_pending = False
+        self._aviso_perdida = False
         self._systray = None
         self._center = None
 
@@ -1023,10 +1028,37 @@ class NotificationDaemon:
         raise GLib.GError(Gio.io_error_quark(), Gio.IOErrorEnum.NOT_FOUND, "no props")
 
     def _on_name_acquired(self, conn, name):
+        if self._aviso_perdida:
+            print("verdantis: recuperé %s" % name, file=sys.stderr, flush=True)
+        self._aviso_perdida = False
         self._owned = True
 
     def _on_name_lost(self, conn, name):
         self._owned = False
+        if not self._aviso_perdida:
+            # Sin este aviso, perder el bus es una falla total y silenciosa:
+            # el proceso sigue vivo, con bandeja, sin recibir notificaciones.
+            print("verdantis: perdí %s (otro daemon lo tomó); reintento cada %d s"
+                  % (name, REINTENTO_BUS_S), file=sys.stderr, flush=True)
+        self._aviso_perdida = True
+        self._programar_reintento()
+
+    def _programar_reintento(self):
+        if self._retry_pending:
+            return
+        self._retry_pending = True
+        GLib.timeout_add_seconds(REINTENTO_BUS_S, self._reintentar_nombre)
+
+    def _reintentar_nombre(self):
+        self._retry_pending = False
+        if self._owned or self._bus is None:
+            return False
+        # Sobre la conexión viva: `bus_own_name` volvería a llamar
+        # `_on_bus_acquired` y registraría el mismo object path dos veces.
+        Gio.bus_own_name_on_connection(
+            self._bus, _NOMBRE_BUS, Gio.BusNameOwnerFlags.NONE,
+            self._on_name_acquired, self._on_name_lost)
+        return False
 
     # ── bandeja (StatusNotifierItem) y centro de historial ──────────────
 
@@ -1067,7 +1099,7 @@ class NotificationDaemon:
     def run(self):
         Gio.bus_own_name(
             Gio.BusType.SESSION,
-            "org.freedesktop.Notifications",
+            _NOMBRE_BUS,
             Gio.BusNameOwnerFlags.NONE,
             self._on_bus_acquired,
             self._on_name_acquired,

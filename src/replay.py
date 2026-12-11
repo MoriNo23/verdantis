@@ -11,7 +11,6 @@ y cierre no emiten señales (no hay sender): el click abre la URL con
 Los imports de gi son perezosos a propósito: `list` y `clear` no tocan display.
 """
 import os
-import subprocess
 import sys
 import time
 
@@ -52,12 +51,8 @@ def _click_abre_url(url):
     pide el cierre retornando True — no hay daemon que cierre por él
     (el callback del daemon retorna None; ver `ToastWindow._on_button_press`)."""
     def cb(key=None):
-        try:
-            subprocess.Popen(
-                ["xdg-open", url],
-                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        except Exception:
-            pass
+        from toast_helpers import _open_url
+        _open_url(url)
         return True
     return cb
 

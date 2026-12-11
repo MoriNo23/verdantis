@@ -97,7 +97,7 @@ def test_click_cuerpo_con_default_action_invoked_antes_de_closed():
 def test_click_cuerpo_url_sin_default_razon_2(monkeypatch):
     # Sin actions pero con URL: no hay ActionInvoked, solo cierre razón 2.
     monkeypatch.setattr(
-        "daemon.subprocess.Popen", lambda cmd, **k: None)
+        "toast_helpers.subprocess.Popen", lambda cmd, **k: None)
     m, nid = _manager_con_toast(hints={"url": "https://ejemplo.com/x"})
     m._on_action_invoked(nid)
     assert _invokes(m._dbus_bus) == []
@@ -118,7 +118,7 @@ def test_click_cuerpo_actions_sin_default_con_url_abre_url(monkeypatch):
     # actions (la regla dunst "con actions nunca xdg-open" solo aplica a la
     # action default real).
     popen = Mock()
-    monkeypatch.setattr("daemon.subprocess.Popen", popen)
+    monkeypatch.setattr("toast_helpers.subprocess.Popen", popen)
     m, nid = _manager_con_toast(
         actions=["settings", "Ajustes"],
         hints={"url": "https://ejemplo.com/x"},
