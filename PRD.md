@@ -196,7 +196,8 @@ aportar su percepción pero no es la fuente exclusiva.
   estaba (freedesktop 1.2: `default` si el sender lo proveyó, si no `xdg-open`):
   no se cae a la primera acción para no disparar una acción destructiva invisible.
 - Hecho (chore, sin bump): cierre de los dos frentes opcionales.
-  (a) **Dependencias de `mockups/`**: `pnpm audit` pasó de 35 advisories
+  (a, retirado) **Dependencias de `mockups/`** (el directorio se eliminó en
+  v0.20.1, `d063de8`): `pnpm audit` pasó de 35 advisories
   (2 critical, 8 high, 17 moderate, 3 low) a **0**. `next`/`eslint-config-next`
   16.3.8 → 16.4.6 (RCE/DoS y todas sus transitives: undici, zod, body-parser,
   hono, qs, systeminformation, ip-address, fast-uri); el `minimatch` 10.2.6 que
@@ -237,7 +238,7 @@ aportar su percepción pero no es la fuente exclusiva.
   guardan como texto en JSONL (16 KB de image-data generaban ~57 KB); URL
   locales en decimal/hex se detectan antes de `xdg-open`; un `prepare()`
   fallido emite `NotificationClosed`; el replay de un critical es persistente;
-  CI gatea `pnpm audit` + build de mockups; y las imágenes se recortan antes
+  CI gateaba `pnpm audit` + build de mockups (retirado con `mockups/`); y las imágenes se recortan antes
   de `cover` para centrar el sujeto, también en el banner. Fallback X11
   ejecutado en vivo: se mapea y posiciona correctamente (360x108 en +990+16).
 - Hecho (0.18.6): re-auditoría del fix anterior. `_recortar_transparente`
